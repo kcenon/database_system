@@ -5,9 +5,8 @@
 #   1. FindSystemDependency helper module
 #   2. Threads (REQUIRED)
 #   3. OpenSSL (gated by USE_OPENSSL)
-#   4. ASIO (header-only, version-pinned)
-#   5. common_system (REQUIRED, Tier 0)
-#   6. thread_system / monitoring_system / container_system (optional)
+#   4. common_system (REQUIRED, Tier 0)
+#   5. thread_system / monitoring_system / container_system (optional)
 ##################################################
 
 include(FindSystemDependency)
@@ -34,59 +33,6 @@ else()
         "USE_OPENSSL=OFF — secure_connection will use placeholder crypto only.\n"
         "  This is INSECURE and must not be used for production deployments.\n"
         "  See docs/compliance/ISO_27001.md for the controls this opt-out disables.")
-endif()
-
-##################################################
-# ASIO dependency (required, header-only)
-#
-# SOUP traceability (IEC 62304): ASIO is a critical async I/O dependency.
-# Version must be kept in sync with vcpkg.json "version>=" field.
-#
-# Version history:
-#   1.29.0 - Initial pinned version
-#   1.30.2 - Upgraded to ecosystem standard (aligned with network_system)
-##################################################
-set(DATABASE_SYSTEM_ASIO_PINNED_VERSION "1.30.2")
-
-find_package(asio QUIET CONFIG)
-if(TARGET asio::asio)
-    # Detect version from vcpkg-provided headers
-    get_target_property(_asio_inc asio::asio INTERFACE_INCLUDE_DIRECTORIES)
-    if(_asio_inc)
-        list(GET _asio_inc 0 _asio_inc_first)
-        set(_asio_version_file "${_asio_inc_first}/asio/version.hpp")
-        if(EXISTS "${_asio_version_file}")
-            file(STRINGS "${_asio_version_file}" _asio_version_line
-                REGEX "^#define ASIO_VERSION [0-9]+")
-            if(_asio_version_line)
-                string(REGEX MATCH "[0-9]+" _asio_version_int "${_asio_version_line}")
-                math(EXPR _asio_major "${_asio_version_int} / 100000")
-                math(EXPR _asio_minor "(${_asio_version_int} / 100) % 1000")
-                math(EXPR _asio_patch "${_asio_version_int} % 100")
-                set(ASIO_DETECTED_VERSION "${_asio_major}.${_asio_minor}.${_asio_patch}")
-            endif()
-        endif()
-    endif()
-    message(STATUS "ASIO found via CMake package (pinned: ${DATABASE_SYSTEM_ASIO_PINNED_VERSION}, detected: ${ASIO_DETECTED_VERSION})")
-else()
-    find_path(ASIO_INCLUDE_DIR NAMES asio.hpp DOC "Path to standalone ASIO headers")
-    if(ASIO_INCLUDE_DIR)
-        set(_asio_version_file "${ASIO_INCLUDE_DIR}/asio/version.hpp")
-        if(EXISTS "${_asio_version_file}")
-            file(STRINGS "${_asio_version_file}" _asio_version_line
-                REGEX "^#define ASIO_VERSION [0-9]+")
-            if(_asio_version_line)
-                string(REGEX MATCH "[0-9]+" _asio_version_int "${_asio_version_line}")
-                math(EXPR _asio_major "${_asio_version_int} / 100000")
-                math(EXPR _asio_minor "(${_asio_version_int} / 100) % 1000")
-                math(EXPR _asio_patch "${_asio_version_int} % 100")
-                set(ASIO_DETECTED_VERSION "${_asio_major}.${_asio_minor}.${_asio_patch}")
-            endif()
-        endif()
-        message(STATUS "ASIO found at: ${ASIO_INCLUDE_DIR} (pinned: ${DATABASE_SYSTEM_ASIO_PINNED_VERSION}, detected: ${ASIO_DETECTED_VERSION})")
-    else()
-        message(WARNING "ASIO not found - async features may not be available")
-    endif()
 endif()
 
 # common_system integration (REQUIRED for Result<T> pattern)

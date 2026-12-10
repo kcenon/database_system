@@ -8,17 +8,12 @@
   "license": "BSD-3-Clause",
   "supports": "!(uwp | xbox)",
   "dependencies": [
-    "kcenon-common-system",
-    {
-      "name": "asio",
-      "version>=": "1.30.2"
-    }
+    "kcenon-common-system"
   ],
   "default-features": [
     "postgresql"
   ],
   "overrides": [
-    { "name": "asio", "version": "1.30.2" },
     { "name": "openssl", "version": "3.4.1" },
     { "name": "libpq", "version": "16.2" },
     { "name": "libpqxx", "version": "7.9.2" },

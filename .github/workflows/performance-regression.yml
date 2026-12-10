@@ -1,0 +1,52 @@
+name: Performance Regression
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'include/**'
+      - 'database/**'
+      - 'benchmarks/**'
+      - 'CMakeLists.txt'
+      - '.github/workflows/performance-regression.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  performance-regression:
+    uses: kcenon/common_system/.github/workflows/reusable-perf-regression.yml@main
+    with:
+      apt-packages: 'cmake ninja-build clang-18 libbenchmark-dev libgtest-dev libfmt-dev libpq-dev libsqlite3-dev'
+      repetitions: 5
+      threshold-pct: 10
+      comment-title: 'database_system Performance A/B Report'
+      setup-cmd: |
+        git clone --depth 1 https://github.com/kcenon/common_system.git "$WORKSPACE_ROOT/common_system"
+        cmake -B "$WORKSPACE_ROOT/build-common" -S "$WORKSPACE_ROOT/common_system" -G Ninja \
+          -DCMAKE_BUILD_TYPE=Release \
+          -DCOMMON_BUILD_TESTS=OFF \
+          -DCOMMON_BUILD_EXAMPLES=OFF \
+          -DCOMMON_BUILD_BENCHMARKS=OFF \
+          -DCOMMON_HEADER_ONLY=ON \
+          -DCMAKE_INSTALL_PREFIX="$WORKSPACE_ROOT/deps-install"
+        cmake --install "$WORKSPACE_ROOT/build-common"
+      build-cmd: |
+        cmake -B "$BUILD_DIR" -G Ninja \
+          -DCMAKE_BUILD_TYPE=Release \
+          -DCMAKE_C_COMPILER=clang-18 \
+          -DCMAKE_CXX_COMPILER=clang++-18 \
+          -DCMAKE_PREFIX_PATH="$WORKSPACE_ROOT/deps-install" \
+          -DDATABASE_BUILD_BENCHMARKS=ON \
+          -DUSE_UNIT_TEST=OFF \
+          -DBUILD_DATABASE_SAMPLES=OFF \
+          -DALLOW_BUILD_WITHOUT_NETWORK_SYSTEM=ON
+        cmake --build "$BUILD_DIR" --target database_benchmarks -j
+      run-cmd: |
+        BIN="$(find "$BUILD_DIR" -type f -name database_benchmarks -perm -111 | head -n 1)"
+        "$BIN" \
+          --benchmark_format=json \
+          --benchmark_out="$PERF_OUT" \
+          --benchmark_min_time=0.1s

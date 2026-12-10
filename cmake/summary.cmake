@@ -35,15 +35,6 @@ else()
 endif()
 
 message(STATUS "")
-message(STATUS "Third-Party Dependencies:")
-if(ASIO_DETECTED_VERSION)
-    message(STATUS "  ASIO: ${ASIO_DETECTED_VERSION} (pinned >= ${DATABASE_SYSTEM_ASIO_PINNED_VERSION})")
-else()
-    message(STATUS "  ASIO: not detected (pinned >= ${DATABASE_SYSTEM_ASIO_PINNED_VERSION})")
-endif()
-
-
-message(STATUS "")
 message(STATUS "Optional Dependencies:")
 
 if(USE_THREAD_SYSTEM AND thread_system_FOUND)

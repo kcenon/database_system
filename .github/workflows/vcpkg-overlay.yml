@@ -51,7 +51,7 @@ jobs:
               -DUSE_REDIS=OFF
 
           # Core-only on macOS
-          - os: macos-14
+          - os: macos-15
             feature: core
             compiler: clang
             cmake_backend_flags: >-

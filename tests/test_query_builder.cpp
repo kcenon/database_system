@@ -46,6 +46,50 @@ TEST_F(QueryBuilderTest, SQLQueryBuilder) {
   EXPECT_NO_THROW(builder.where("active", "=", core::database_value{true}));
 }
 
+TEST_F(QueryBuilderTest, ChainedSetAccumulatesColumns) {
+  for (auto db_type : {database_types::postgres, database_types::sqlite}) {
+    auto builder = db_mgr_->create_query_builder(db_type);
+    const std::string sql =
+        builder.update("products")
+            .set("price", core::database_value{29.99})
+            .set("updated_at", core::database_value{std::string("2026-01-01")})
+            .where("id", "=", core::database_value{int64_t{42}})
+            .build();
+
+    EXPECT_NE(sql.find("UPDATE"), std::string::npos) << sql;
+    EXPECT_NE(sql.find("price"), std::string::npos) << sql;
+    EXPECT_NE(sql.find("29.99"), std::string::npos) << sql;
+    EXPECT_NE(sql.find("updated_at"), std::string::npos) << sql;
+    EXPECT_NE(sql.find("2026-01-01"), std::string::npos) << sql;
+    EXPECT_NE(sql.find("WHERE"), std::string::npos) << sql;
+  }
+}
+
+TEST_F(QueryBuilderTest, ChainedSetOverwritesSameColumnAndMergesMap) {
+  auto builder = db_mgr_->create_query_builder(database_types::sqlite);
+  std::map<std::string, core::database_value> initial{
+      {"name", std::string("widget")}, {"stock", int64_t{10}}};
+  const std::string sql =
+      builder.update("products")
+          .set(initial)
+          .set("stock", int64_t{25})
+          .set("active", true)
+          .build();
+
+  EXPECT_NE(sql.find("name"), std::string::npos) << sql;
+  EXPECT_NE(sql.find("widget"), std::string::npos) << sql;
+  EXPECT_NE(sql.find("stock"), std::string::npos) << sql;
+  EXPECT_NE(sql.find("25"), std::string::npos) << sql;
+  EXPECT_EQ(sql.find("10"), std::string::npos) << sql;
+  EXPECT_NE(sql.find("active"), std::string::npos) << sql;
+
+  builder.reset();
+  const std::string next_sql =
+      builder.update("products").set("only_col", int64_t{1}).build();
+  EXPECT_NE(next_sql.find("only_col"), std::string::npos) << next_sql;
+  EXPECT_EQ(next_sql.find("name"), std::string::npos) << next_sql;
+}
+
 TEST_F(QueryBuilderTest, MongoDBQueryBuilder) {
   // MongoDB query builder concept demonstration
   std::cout << "MongoDB query builder concepts demonstrated:\n";

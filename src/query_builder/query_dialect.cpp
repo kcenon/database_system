@@ -129,7 +129,9 @@ namespace kcenon::database
 
 		void sql_dialect::set_update_data(const std::map<std::string, core::database_value>& data)
 		{
-			set_data_ = data;
+			for (const auto& [field, value] : data) {
+				set_data_[field] = value;
+			}
 		}
 
 		void sql_dialect::set_delete_table(const std::string& table)
@@ -489,7 +491,9 @@ namespace kcenon::database
 		void mongodb_dialect::set_update_data(const std::map<std::string, core::database_value>& data)
 		{
 			op_type_ = operation_type::update;
-			update_spec_ = data;
+			for (const auto& [field, value] : data) {
+				update_spec_[field] = value;
+			}
 		}
 
 		void mongodb_dialect::set_delete_table(const std::string& table)
@@ -749,7 +753,42 @@ namespace kcenon::database
 
 		void redis_dialect::set_update_data(const std::map<std::string, core::database_value>& data)
 		{
-			set_insert_data(data); // Same as insert for Redis HSET
+			if (data.empty()) {
+				return;
+			}
+			if (command_ != "HSET" || args_.empty()) {
+				command_ = "HSET";
+				args_.clear();
+				args_.push_back(key_);
+			}
+			for (const auto& pair : data) {
+				std::string serialized;
+				std::visit([&serialized](const auto& val) {
+					using T = std::decay_t<decltype(val)>;
+					if constexpr (std::is_same_v<T, std::string>) {
+						serialized = val;
+					} else if constexpr (std::is_same_v<T, int64_t>) {
+						serialized = std::to_string(val);
+					} else if constexpr (std::is_same_v<T, double>) {
+						serialized = std::to_string(val);
+					} else if constexpr (std::is_same_v<T, bool>) {
+						serialized = val ? "1" : "0";
+					}
+				}, pair.second);
+
+				bool updated = false;
+				for (size_t i = 1; i + 1 < args_.size(); i += 2) {
+					if (args_[i] == pair.first) {
+						args_[i + 1] = serialized;
+						updated = true;
+						break;
+					}
+				}
+				if (!updated) {
+					args_.push_back(pair.first);
+					args_.push_back(serialized);
+				}
+			}
 		}
 
 		void redis_dialect::set_delete_table(const std::string& /*table*/)

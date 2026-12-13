@@ -205,7 +205,7 @@ cmake -DUSE_MONGODB=ON -DUSE_REDIS=ON ..
 **vcpkg features (optional):**
 ```bash
 # Install with specific features
-vcpkg install database-system[mongodb,redis]
+vcpkg install kcenon-database-system[mongodb,redis]
 ```
 
 For detailed build instructions, see [Build Guide →](docs/guides/BUILD_GUIDE.md#experimental-backends)
@@ -376,7 +376,7 @@ vcpkg install kcenon-database-system
 In your `CMakeLists.txt`:
 ```cmake
 find_package(database_system CONFIG REQUIRED)
-target_link_libraries(your_target PRIVATE kcenon::database_system)
+target_link_libraries(your_target PRIVATE database_system::database)
 ```
 
 ### Prerequisites
@@ -568,7 +568,7 @@ graph TD
 
 **Related Projects**:
 - **[common_system](https://github.com/kcenon/common_system)**: Common interfaces and Result<T> pattern
-- **[thread_system](https://github.com/kcenon/thread_system)**: High-performance concurrent execution (connection pool v3)
+- **[thread_system](https://github.com/kcenon/thread_system)**: Thread pool used for asynchronous database operations
 - **[container_system](https://github.com/kcenon/container_system)**: Data serialization for BLOB storage
 - **[monitoring_system](https://github.com/kcenon/monitoring_system)**: Performance monitoring and metrics
 
@@ -626,7 +626,7 @@ include(FetchContent)
 FetchContent_Declare(
     database_system
     GIT_REPOSITORY https://github.com/kcenon/database_system.git
-    GIT_TAG v0.1.0  # Pin to a specific release tag; do NOT use main
+    GIT_TAG v1.0.0  # Pin to a specific release tag; do NOT use main
 )
 FetchContent_MakeAvailable(database_system)
 
@@ -671,7 +671,7 @@ target_link_libraries(your_target PRIVATE database_system::database)
 - ✅ **Multi-Platform CI/CD**: Ubuntu, Windows, macOS (GCC, Clang, MSVC)
 - ✅ **Sanitizer Coverage**: ThreadSanitizer, AddressSanitizer, UBSanitizer (all clean)
 - ✅ **Code Coverage**: 87.5% lines, 92.3% functions ([codecov](https://codecov.io/gh/kcenon/database_system))
-- ✅ **Static Analysis**: Clang-tidy, Cppcheck (zero issues)
+- **Static Analysis**: `clang-tidy` and `cppcheck` run in CI in baseline-collection mode (warnings are recorded, not gated). See `docs/performance/STATIC_ANALYSIS_BASELINE.md`.
 
 ### Thread Safety & Concurrency
 
@@ -683,7 +683,7 @@ target_link_libraries(your_target PRIVATE database_system::database)
 ### Resource Management (RAII)
 
 - ✅ **Grade A**: 100% smart pointer usage
-- ✅ **Zero memory leaks**: AddressSanitizer and Valgrind verified
+- **Memory Checks**: AddressSanitizer runs in CI (`sanitizers.yml`). Note that `ASAN_OPTIONS` uses `halt_on_error=0`, so a green run is not by itself a zero-finding result.
 - ✅ **Automatic cleanup**: All resources RAII-managed
 - ✅ **Exception safety**: Strong exception safety guarantees
 
@@ -756,7 +756,6 @@ BSD 3-Clause License - see [LICENSE](LICENSE) file for details.
 
 ## Support & Community
 
-- 💬 [GitHub Discussions](https://github.com/kcenon/database_system/discussions)
 - 🐛 [Issue Tracker](https://github.com/kcenon/database_system/issues)
 - 📧 Contact: kcenon@naver.com
 

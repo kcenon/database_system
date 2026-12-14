@@ -35,7 +35,7 @@ include(cmake/options.cmake)
 # Compiler / language settings (C++ standard, output dirs, coverage, platform).
 include(cmake/compiler.cmake)
 
-# External and ecosystem dependencies (Threads, OpenSSL, ASIO, common_system, ...).
+# External and ecosystem dependencies (Threads, OpenSSL, common_system, ...).
 include(cmake/dependencies.cmake)
 
 ##################################################

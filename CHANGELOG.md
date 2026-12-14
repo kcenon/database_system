@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Add pool exhaustion and disconnect-storm stability tests and diagnostic soak CI workflow with blocking scheduled mode ([#646](https://github.com/kcenon/database_system/pull/646), [#649](https://github.com/kcenon/database_system/pull/649)).
+- Adopt shared interleaved A/B performance regression CI workflow ([#645](https://github.com/kcenon/database_system/pull/645)).
 - Thread-safe `connection_pool` with RAII `pooled_connection` lease handle, bounded
   sizing, acquisition timeout, and transparent replacement of broken connections.
   The pool is backend-agnostic and lives alongside existing direct-connection APIs
@@ -24,6 +26,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Synchronize ecosystem integration documentation with 14-repository hierarchy ([#650](https://github.com/kcenon/database_system/pull/650)).
+- Fix `query_builder::set()` to accumulate columns across chained calls ([#647](https://github.com/kcenon/database_system/pull/647)).
+- Fix README package/target names, FetchContent tag, and CI verification claims ([#609](https://github.com/kcenon/database_system/issues/609), [#648](https://github.com/kcenon/database_system/pull/648)).
+- Remove unused Asio dependency and migrate CI runners to `macos-15` ([#643](https://github.com/kcenon/database_system/pull/643)).
 - **BREAKING:** Remapped every non-zero `kcenon::database::error_code` enumerator
   into common_system's reserved `database_system` band `[-599, -500]`. The old
   values collided with common's `common_errors` band (`-1..-99`): casting the
@@ -41,9 +47,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   system) is now routed through these in-band codes, so the shared error registry
   attributes them to the `DatabaseSystem` category. Any consumer comparing against
   the old numeric values must update. This is a SemVer-major break for callers that
-  read raw `error_info::code`; it must ship as **v1.1.0 coordinated with the
-  ecosystem** — the version bump and release are owner-coordinated and are
-  intentionally not performed here
+  read raw `error_info::code`; it must ship as **v2.0.0** (Decision D3,
+  `kcenon/common_system#766`) — the version bump and release are owner-coordinated
+  and are intentionally not performed here
   ([#600](https://github.com/kcenon/database_system/issues/600)).
 - Internal namespace migrated from `database::` to `kcenon::database::` so the
   namespace matches the canonical `kcenon/database/...` include path. All in-tree

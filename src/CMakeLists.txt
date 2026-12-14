@@ -7,7 +7,7 @@
 
 # Project definition
 project(database
-    VERSION 1.0.0.0
+    VERSION 2.0.0.0
     DESCRIPTION "Database abstraction layer with PostgreSQL support"
     LANGUAGES CXX
 )
@@ -138,6 +138,12 @@ add_library(${PROJECT_NAME} STATIC
     ${HEADER_FILES}
     ${SOURCE_FILES}
 )
+if(NOT TARGET database_system::database_system)
+    add_library(database_system::database_system ALIAS ${PROJECT_NAME})
+endif()
+if(NOT TARGET database_system::database)
+    add_library(database_system::database ALIAS ${PROJECT_NAME})
+endif()
 
 # Suppress warnings inherited from parent project
 if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")

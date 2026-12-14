@@ -7,7 +7,7 @@
 
 # Database System
 
-**Status: active** | **Latest published release:** [v1.0.0](https://github.com/kcenon/database_system/releases/tag/v1.0.0) (upcoming breaking error-code remapping `#600` targets `v2.0.0`)
+**Status: active** | **Version:** `2.0.0` (breaking error-code remapping `#600`, Decision D3; prior release: [v1.0.0](https://github.com/kcenon/database_system/releases/tag/v1.0.0))
 
 > **Language:** **English** | [한국어](README.kr.md)
 

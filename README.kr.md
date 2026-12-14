@@ -7,7 +7,7 @@
 
 # Database System
 
-**Status: active** | **Latest published release:** [v1.0.0](https://github.com/kcenon/database_system/releases/tag/v1.0.0) (호환성 변경 오류 코드 재매핑 `#600`은 `v2.0.0` 대상)
+**Status: active** | **Version:** `2.0.0` (호환성 변경 오류 코드 재매핑 `#600`, Decision D3; 이전 릴리스: [v1.0.0](https://github.com/kcenon/database_system/releases/tag/v1.0.0))
 
 > **Language:** [English](README.md) | **한국어**
 

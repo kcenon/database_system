@@ -7,6 +7,8 @@
 
 # Database System
 
+**Status: active** | **Latest published release:** [v1.0.0](https://github.com/kcenon/database_system/releases/tag/v1.0.0)
+
 > **Language:** **English** | [한국어](README.kr.md)
 
 ## Table of Contents
@@ -34,11 +36,9 @@ A modern C++20 database abstraction layer providing unified access to multiple d
 
 **Key Value Proposition**: Eliminate vendor lock-in, maximize performance, and accelerate development with a comprehensive database solution that supports PostgreSQL, SQLite, MongoDB, and Redis through a unified, type-safe interface.
 
-> **Connection Mode Status**:
-> - **DirectMode**: Production-ready (stable)
-> - **ProxyMode**: Stub implementation (awaiting `database_server`, not yet available)
->
-> Currently, DirectMode is the only production option. Connection pooling has been removed locally (Phase 4.3) in preparation for server-side pooling via ProxyMode. See [migration guide](docs/MIGRATION_database_base.md) for details. <!-- TODO: dedicated proxy-mode.md migration doc -->
+> **Connection Mode & Pooling Status**:
+> - **DirectMode**: Production-ready (stable) with built-in thread-safe `connection_pool` (`include/kcenon/database/core/connection_pool.h`)
+> - **ProxyMode**: Legacy stub only — the separate `database_server` repository is archived; built-in thread-safe `connection_pool` is provided directly in `database_system`. See [migration guide](docs/MIGRATION_database_base.md) for details.
 
 ### v1.0.0 Release (2026-04)
 
@@ -70,7 +70,7 @@ A modern C++20 database abstraction layer providing unified access to multiple d
   - Backward compatible with existing `std::function` APIs
 - **monitoring_system Integration**: Full integration for production-grade metrics collection
 - **Immutable Query Builder**: Thread-safe query construction with functional programming style
-- **ProxyMode Pooling**: Server-side connection pooling via database_server middleware (replaced local pooling)
+- **Connection Pooling**: Built-in thread-safe `connection_pool` is provided directly in `database_system` (the separate `database_server` repository is archived)
 - All CI/CD pipelines green across platforms
 
 ---
@@ -351,8 +351,8 @@ For detailed information, see `database/core/result.h`.
 
 **Key Insights**:
 - ⚡ **Query overhead**: Minimal (<20%) for type safety and flexibility
-- 🔒 **ProxyMode**: Centralized pooling via database_server for production
-- 💾 **Memory efficiency**: Lightweight client library with server-side pooling
+- 🔒 **Connection Pooling**: Built-in thread-safe `connection_pool` directly in `database_system` (`database_server` is archived)
+- 💾 **Memory efficiency**: Lightweight client library with bounded RAII connection pooling
 
 **Reproducing Real I/O Benchmarks**:
 ```bash
@@ -496,9 +496,9 @@ int main() {
 ┌──────────────────────▼──────────────────────────────────────┐
 │              Database Abstraction Layer                     │
 │  ┌─────────────┐  ┌──────────────┐  ┌──────────────────┐   │
-│  │ ORM         │  │ Query Builder│  │ ProxyMode        │   │
-│  │ Framework   │  │ (SQL/NoSQL)  │  │ (Server-side     │   │
-│  │             │  │              │  │  pooling)        │   │
+│  │ ORM         │  │ Query Builder│  │ Connection Pool  │   │
+│  │ Framework   │  │ (SQL/NoSQL)  │  │ (Thread-safe     │   │
+│  │             │  │              │  │  RAII pooling)   │   │
 │  └─────────────┘  └──────────────┘  └──────────────────┘   │
 └──────────────────────┬──────────────────────────────────────┘
                        │
@@ -511,8 +511,8 @@ int main() {
 ```
 
 **Key Components**:
-- **database_manager**: Manager with DirectMode/ProxyMode support
-- **ProxyMode**: Centralized pooling via database_server middleware
+- **database_manager**: Manager with DirectMode connection management
+- **connection_pool**: Built-in thread-safe RAII connection pool (`database_server` is archived)
 - **Query Builders**: Type-safe SQL/NoSQL query construction
 - **ORM Framework**: C++20 concepts-based entity system
 - **Backend Adapters**: PostgreSQL, SQLite, MongoDB, Redis
@@ -525,54 +525,83 @@ int main() {
 
 ### Ecosystem Dependency Map
 
+Solid arrows indicate required ecosystem dependencies; dashed arrows indicate optional or integration-mode dependencies.
+
 ```mermaid
 graph TD
-    A[common_system] --> B[thread_system]
-    A --> C[container_system]
-    B --> D[logger_system]
-    B --> E[monitoring_system]
-    D --> F[database_system]
-    E --> F
-    F --> G[network_system]
-    G --> H[pacs_system]
+    common["Tier 0: common_system"]
+    thread["Tier 1: thread_system"]
+    container["Tier 1: container_system"]
+    logger["Tier 2: logger_system"]
+    monitoring["Tier 3: monitoring_system"]
+    database["Tier 3: database_system"]
+    network["Tier 4: network_system (Zero-Asio)"]
+    messaging["Tier 5: messaging_system (experimental)"]
+    file_trans["Tier 5: file_trans_system"]
+    pacs["Tier 5: pacs_system"]
+    bridge["Tier 6: pacs_bridge"]
+    viewer["Tier 6: dicom_viewer"]
 
-    style F fill:#f9f,stroke:#333,stroke-width:3px
+    thread --> common
+    container --> common
+    logger --> common
+    logger -.-> thread
+    monitoring --> common
+    monitoring --> thread
+    monitoring -.-> logger
+    monitoring -.-> network
+    database --> common
+    database -.-> thread
+    database -.-> container
+    database -.-> logger
+    database -.-> monitoring
+    network --> common
+    network --> thread
+    messaging --> common
+    messaging --> thread
+    messaging --> container
+    messaging -.-> network
+    messaging -.-> logger
+    messaging -.-> monitoring
+    messaging -.-> database
+    file_trans --> common
+    file_trans --> thread
+    file_trans --> container
+    file_trans --> network
+    file_trans -.-> logger
+    pacs --> common
+    pacs --> thread
+    pacs --> container
+    pacs --> logger
+    pacs --> network
+    pacs -.-> database
+    pacs -.-> monitoring
+    bridge -.-> pacs
+    bridge -.-> messaging
+    bridge -.-> network
+    viewer --> pacs
+
+    style database fill:#f9f,stroke:#333,stroke-width:3px
 ```
 
 > **Ecosystem reference**:
-> [common_system](https://github.com/kcenon/common_system) — Tier 0: Result&lt;T&gt; and IExecutor interfaces
-> [thread_system](https://github.com/kcenon/thread_system) — Tier 1: Thread pool for async operations (optional)
-> [container_system](https://github.com/kcenon/container_system) — Tier 1: Data serialization (optional)
-> [monitoring_system](https://github.com/kcenon/monitoring_system) — Tier 3: Performance monitoring (optional)
-> [network_system](https://github.com/kcenon/network_system) — Tier 4: Transport layer (consumer)
-> [pacs_system](https://github.com/kcenon/pacs_system) — Tier 5: DICOM database (consumer)
-
-### Project Dependencies
-
-```
-┌─────────────────┐     ┌─────────────────┐
-│ common_system   │ ──► │database_system  │
-└─────────────────┘     └─────────────────┘
-         ▲                       │
-         │                       ▼
-┌─────────────────┐     ┌─────────────────┐
-│ thread_system   │ ──► │container_system │
-└─────────────────┘     └─────────────────┘
-         ▲                       │
-         └───────────────────────┘
-                  ▼
-    ┌─────────────────────────┐
-    │  monitoring_system      │
-    └─────────────────────────┘
-```
+> - [common_system](https://github.com/kcenon/common_system) — Tier 0: `Result<T>` and shared interfaces (required)
+> - [thread_system](https://github.com/kcenon/thread_system) — Tier 1: Thread pool for async operations (optional)
+> - [container_system](https://github.com/kcenon/container_system) — Tier 1: Data serialization (optional)
+> - [logger_system](https://github.com/kcenon/logger_system) — Tier 2: Async structured logging via `ILogger` (optional)
+> - [monitoring_system](https://github.com/kcenon/monitoring_system) — Tier 3: Performance monitoring (optional)
+> - [messaging_system](https://github.com/kcenon/messaging_system) — Tier 5 (`experimental`): Message persistence and audit logging (optional consumer)
+> - [pacs_system](https://github.com/kcenon/pacs_system) — Tier 5: DICOM storage and metadata backend (optional consumer)
+> - [pacs_bridge](https://github.com/kcenon/pacs_bridge) & [dicom_viewer](https://github.com/kcenon/dicom_viewer) — Tier 6: Optional consumers (via `pacs_system`)
 
 **Related Projects**:
-- **[common_system](https://github.com/kcenon/common_system)**: Common interfaces and Result<T> pattern
+- **[common_system](https://github.com/kcenon/common_system)**: Common interfaces and `Result<T>` pattern
 - **[thread_system](https://github.com/kcenon/thread_system)**: Thread pool used for asynchronous database operations
 - **[container_system](https://github.com/kcenon/container_system)**: Data serialization for BLOB storage
+- **[logger_system](https://github.com/kcenon/logger_system)**: Async logging via `ILogger`
 - **[monitoring_system](https://github.com/kcenon/monitoring_system)**: Performance monitoring and metrics
 
-[🌐 Ecosystem Integration Guide →](docs/ECOSYSTEM.md)
+[🌐 Ecosystem Integration Guide →](docs/ECOSYSTEM.md) | [🗺️ kcenon Ecosystem Overview →](https://github.com/kcenon/common_system/blob/main/docs/ECOSYSTEM_OVERVIEW.md)
 
 ---
 
@@ -678,7 +707,7 @@ target_link_libraries(your_target PRIVATE database_system::database)
 - ✅ **Grade A+**: ThreadSanitizer clean, zero data races
 - ✅ **Lock-based coordination** for shared state
 - ✅ **Atomic operations** for statistics
-- ✅ **ProxyMode**: Server-side pooling for high-concurrency scenarios
+- ✅ **connection_pool**: Built-in thread-safe RAII connection pooling for high-concurrency scenarios
 
 ### Resource Management (RAII)
 
@@ -732,7 +761,7 @@ A.8.26, A.8.28). Out-of-scope controls are listed explicitly.
 | Query Builder Overhead | <20% | vs. raw SQL |
 | Memory Baseline | <50MB | Lightweight client |
 
-> **Note**: Connection pooling metrics are now server-side with ProxyMode via database_server.
+> **Note**: The separate `database_server` repository is archived; built-in thread-safe `connection_pool` is provided directly in `database_system`.
 
 ---
 

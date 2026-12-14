@@ -7,6 +7,8 @@
 
 # Database System
 
+**상태: active** | **최신 릴리스:** [v1.0.0](https://github.com/kcenon/database_system/releases/tag/v1.0.0)
+
 > **언어:** [English](README.md) | **한국어**
 
 ## 목차
@@ -34,11 +36,9 @@ ORM 프레임워크, 실시간 성능 모니터링, 엔터프라이즈 보안, �
 
 **핵심 가치 제안**: PostgreSQL, SQLite, MongoDB, Redis를 통합되고 타입 안전한 인터페이스로 지원하는 포괄적인 데이터베이스 솔루션을 통해 벤더 종속을 제거하고, 성능을 극대화하며, 개발을 가속화합니다.
 
-> **연결 모드 상태**:
-> - **DirectMode**: 프로덕션 준비 완료 (안정)
-> - **ProxyMode**: 스텁 구현 (`database_server` 대기 중, 아직 사용 불가)
->
-> 현재 DirectMode가 유일한 프로덕션 옵션입니다. 연결 풀링은 ProxyMode를 통한 서버 측 풀링을 준비하기 위해 로컬에서 제거되었습니다(Phase 4.3). 자세한 내용은 [마이그레이션 가이드](docs/MIGRATION_database_base.md)를 참조하세요. <!-- TODO: dedicated proxy-mode.md migration doc -->
+> **연결 모드 및 풀링 상태**:
+> - **DirectMode**: 프로덕션 준비 완료 (안정) — `database_system`에 내장된 스레드 안전 `connection_pool` (`include/kcenon/database/core/connection_pool.h`) 제공
+> - **ProxyMode**: 레거시 스텁 전용 — 별도의 `database_server` 저장소는 보관(archived)되었으며, `database_system`에 내장된 스레드 안전 `connection_pool`을 직접 사용합니다. 자세한 내용은 [마이그레이션 가이드](docs/MIGRATION_database_base.md)를 참조하세요.
 
 ### v1.0.0 릴리스 (2026-04)
 
@@ -70,7 +70,7 @@ ORM 프레임워크, 실시간 성능 모니터링, 엔터프라이즈 보안, �
   - 기존 `std::function` API와 하위 호환
 - **monitoring_system 통합**: 프로덕션 등급 메트릭 수집을 위한 완전한 통합
 - **불변 쿼리 빌더**: 함수형 프로그래밍 스타일의 스레드 안전 쿼리 구성
-- **ProxyMode 풀링**: database_server 미들웨어를 통한 서버 측 연결 풀링 (로컬 풀링 대체)
+- **연결 풀링**: 별도의 `database_server` 저장소는 보관(archived)되었으며, 스레드 안전한 내장 `connection_pool`이 `database_system`에서 직접 제공됩니다.
 - 모든 플랫폼에서 모든 CI/CD 파이프라인 정상
 
 ---
@@ -350,8 +350,8 @@ if (void_result.is_ok()) {
 
 **핵심 인사이트**:
 - ⚡ **쿼리 오버헤드**: 타입 안전성과 유연성에 대해 최소(<20%)
-- 🔒 **ProxyMode**: 프로덕션을 위한 database_server 중앙 집중식 풀링
-- 💾 **메모리 효율성**: 서버 측 풀링을 갖춘 경량 클라이언트 라이브러리
+- 🔒 **연결 풀링**: `database_system`에 직접 내장된 스레드 안전 `connection_pool` (`database_server` 보관됨)
+- 💾 **메모리 효율성**: 제한된 RAII 연결 풀링을 갖춘 경량 클라이언트 라이브러리
 
 **실제 I/O 벤치마크 재현**:
 ```bash
@@ -495,9 +495,9 @@ int main() {
 ┌──────────────────────▼──────────────────────────────────────┐
 │              Database Abstraction Layer                     │
 │  ┌─────────────┐  ┌──────────────┐  ┌──────────────────┐   │
-│  │ ORM         │  │ Query Builder│  │ ProxyMode        │   │
-│  │ Framework   │  │ (SQL/NoSQL)  │  │ (Server-side     │   │
-│  │             │  │              │  │  pooling)        │   │
+│  │ ORM         │  │ Query Builder│  │ Connection Pool  │   │
+│  │ Framework   │  │ (SQL/NoSQL)  │  │ (Thread-safe     │   │
+│  │             │  │              │  │  RAII pooling)   │   │
 │  └─────────────┘  └──────────────┘  └──────────────────┘   │
 └──────────────────────┬──────────────────────────────────────┘
                        │
@@ -510,8 +510,8 @@ int main() {
 ```
 
 **핵심 컴포넌트**:
-- **database_manager**: DirectMode/ProxyMode를 지원하는 매니저
-- **ProxyMode**: database_server 미들웨어를 통한 중앙 집중식 풀링
+- **database_manager**: DirectMode 연결 관리를 지원하는 매니저
+- **connection_pool**: `database_system`에 내장된 스레드 안전 RAII 연결 풀 (`database_server` 보관됨)
 - **Query Builders**: 타입 안전 SQL/NoSQL 쿼리 구성
 - **ORM Framework**: C++20 concepts 기반 엔티티 시스템
 - **Backend Adapters**: PostgreSQL, SQLite, MongoDB, Redis
@@ -524,54 +524,83 @@ int main() {
 
 ### 생태계 의존성 맵
 
+실선 화살표는 필수 생태계 의존성, 점선 화살표는 선택적 또는 통합 모드 의존성을 나타냅니다.
+
 ```mermaid
 graph TD
-    A[common_system] --> B[thread_system]
-    A --> C[container_system]
-    B --> D[logger_system]
-    B --> E[monitoring_system]
-    D --> F[database_system]
-    E --> F
-    F --> G[network_system]
-    G --> H[pacs_system]
+    common["Tier 0: common_system"]
+    thread["Tier 1: thread_system"]
+    container["Tier 1: container_system"]
+    logger["Tier 2: logger_system"]
+    monitoring["Tier 3: monitoring_system"]
+    database["Tier 3: database_system"]
+    network["Tier 4: network_system (Zero-Asio)"]
+    messaging["Tier 5: messaging_system (experimental)"]
+    file_trans["Tier 5: file_trans_system"]
+    pacs["Tier 5: pacs_system"]
+    bridge["Tier 6: pacs_bridge"]
+    viewer["Tier 6: dicom_viewer"]
 
-    style F fill:#f9f,stroke:#333,stroke-width:3px
+    thread --> common
+    container --> common
+    logger --> common
+    logger -.-> thread
+    monitoring --> common
+    monitoring --> thread
+    monitoring -.-> logger
+    monitoring -.-> network
+    database --> common
+    database -.-> thread
+    database -.-> container
+    database -.-> logger
+    database -.-> monitoring
+    network --> common
+    network --> thread
+    messaging --> common
+    messaging --> thread
+    messaging --> container
+    messaging -.-> network
+    messaging -.-> logger
+    messaging -.-> monitoring
+    messaging -.-> database
+    file_trans --> common
+    file_trans --> thread
+    file_trans --> container
+    file_trans --> network
+    file_trans -.-> logger
+    pacs --> common
+    pacs --> thread
+    pacs --> container
+    pacs --> logger
+    pacs --> network
+    pacs -.-> database
+    pacs -.-> monitoring
+    bridge -.-> pacs
+    bridge -.-> messaging
+    bridge -.-> network
+    viewer --> pacs
+
+    style database fill:#f9f,stroke:#333,stroke-width:3px
 ```
 
 > **생태계 레퍼런스**:
-> [common_system](https://github.com/kcenon/common_system) — Tier 0: Result&lt;T&gt; 및 IExecutor 인터페이스
-> [thread_system](https://github.com/kcenon/thread_system) — Tier 1: 비동기 연산용 스레드 풀 (선택)
-> [container_system](https://github.com/kcenon/container_system) — Tier 1: 데이터 직렬화 (선택)
-> [monitoring_system](https://github.com/kcenon/monitoring_system) — Tier 3: 성능 모니터링 (선택)
-> [network_system](https://github.com/kcenon/network_system) — Tier 4: 전송 계층 (소비자)
-> [pacs_system](https://github.com/kcenon/pacs_system) — Tier 5: DICOM 데이터베이스 (소비자)
-
-### 프로젝트 의존성
-
-```
-┌─────────────────┐     ┌─────────────────┐
-│ common_system   │ ──► │database_system  │
-└─────────────────┘     └─────────────────┘
-         ▲                       │
-         │                       ▼
-┌─────────────────┐     ┌─────────────────┐
-│ thread_system   │ ──► │container_system │
-└─────────────────┘     └─────────────────┘
-         ▲                       │
-         └───────────────────────┘
-                  ▼
-    ┌─────────────────────────┐
-    │  monitoring_system      │
-    └─────────────────────────┘
-```
+> - [common_system](https://github.com/kcenon/common_system) — Tier 0: `Result<T>` 및 공통 인터페이스 (필수)
+> - [thread_system](https://github.com/kcenon/thread_system) — Tier 1: 비동기 연산용 스레드 풀 (선택)
+> - [container_system](https://github.com/kcenon/container_system) — Tier 1: 데이터 직렬화 (선택)
+> - [logger_system](https://github.com/kcenon/logger_system) — Tier 2: `ILogger` 기반 비동기 로깅 (선택)
+> - [monitoring_system](https://github.com/kcenon/monitoring_system) — Tier 3: 성능 모니터링 (선택)
+> - [messaging_system](https://github.com/kcenon/messaging_system) — Tier 5 (`experimental`): 메시지 영속화 및 감사 로깅 (선택적 소비자)
+> - [pacs_system](https://github.com/kcenon/pacs_system) — Tier 5: DICOM 저장소 및 메타데이터 백엔드 (선택적 소비자)
+> - [pacs_bridge](https://github.com/kcenon/pacs_bridge) & [dicom_viewer](https://github.com/kcenon/dicom_viewer) — Tier 6: 선택적 소비자 (`pacs_system` 경유)
 
 **관련 프로젝트**:
-- **[common_system](https://github.com/kcenon/common_system)**: 공통 인터페이스 및 Result<T> 패턴
-- **[thread_system](https://github.com/kcenon/thread_system)**: 고성능 동시 실행 (connection pool v3)
+- **[common_system](https://github.com/kcenon/common_system)**: 공통 인터페이스 및 `Result<T>` 패턴
+- **[thread_system](https://github.com/kcenon/thread_system)**: 비동기 데이터베이스 연산용 스레드 풀
 - **[container_system](https://github.com/kcenon/container_system)**: BLOB 저장을 위한 데이터 직렬화
+- **[logger_system](https://github.com/kcenon/logger_system)**: `ILogger`를 통한 비동기 로깅
 - **[monitoring_system](https://github.com/kcenon/monitoring_system)**: 성능 모니터링 및 메트릭
 
-[🌐 생태계 통합 가이드 →](docs/ECOSYSTEM.md)
+[🌐 생태계 통합 가이드 →](docs/ECOSYSTEM.md) | [🗺️ kcenon 생태계 개요 →](https://github.com/kcenon/common_system/blob/main/docs/ECOSYSTEM_OVERVIEW.md)
 
 ---
 
@@ -675,7 +704,7 @@ target_link_libraries(your_target PRIVATE database_system::database)
 - ✅ **A+ 등급**: ThreadSanitizer 클린, 데이터 경쟁 없음
 - ✅ **락 기반 조정**: 공유 상태에 대해
 - ✅ **원자적 연산**: 통계에 대해
-- ✅ **ProxyMode**: 고동시성 시나리오를 위한 서버 측 풀링
+- ✅ **connection_pool**: 고동시성 시나리오를 위한 내장 스레드 안전 RAII 연결 풀링
 
 ### 리소스 관리 (RAII)
 
@@ -721,7 +750,7 @@ target_link_libraries(your_target PRIVATE database_system::database)
 | 쿼리 빌더 오버헤드 | <20% | 원시 SQL 대비 |
 | 메모리 베이스라인 | <50MB | 경량 클라이언트 |
 
-> **참고**: 연결 풀링 지표는 이제 database_server를 통한 ProxyMode로 서버 측에서 처리됩니다.
+> **참고**: 별도의 `database_server` 저장소는 보관(archived)되었으며, 스레드 안전한 내장 `connection_pool`이 `database_system`에서 직접 제공됩니다.
 
 ---
 

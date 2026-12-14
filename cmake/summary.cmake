@@ -6,7 +6,7 @@
 # database features, build options, and output directories.
 #
 # Must be included after dependencies.cmake and install.cmake so all
-# variables (BUILD_WITH_COMMON_SYSTEM, *_FOUND flags, ASIO_DETECTED_VERSION)
+# variables (KCENON_WITH_COMMON_SYSTEM, *_FOUND flags)
 # are populated.
 ##################################################
 

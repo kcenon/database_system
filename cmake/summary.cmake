@@ -6,7 +6,7 @@
 # database features, build options, and output directories.
 #
 # Must be included after dependencies.cmake and install.cmake so all
-# variables (BUILD_WITH_COMMON_SYSTEM, *_FOUND flags, ASIO_DETECTED_VERSION)
+# variables (KCENON_WITH_COMMON_SYSTEM, *_FOUND flags)
 # are populated.
 ##################################################
 
@@ -33,15 +33,6 @@ if(BUILD_WITH_COMMON_SYSTEM AND common_system_FOUND)
 else()
     message(FATAL_ERROR "  ✗ common_system - REQUIRED but not found!")
 endif()
-
-message(STATUS "")
-message(STATUS "Third-Party Dependencies:")
-if(ASIO_DETECTED_VERSION)
-    message(STATUS "  ASIO: ${ASIO_DETECTED_VERSION} (pinned >= ${DATABASE_SYSTEM_ASIO_PINNED_VERSION})")
-else()
-    message(STATUS "  ASIO: not detected (pinned >= ${DATABASE_SYSTEM_ASIO_PINNED_VERSION})")
-endif()
-
 
 message(STATUS "")
 message(STATUS "Optional Dependencies:")

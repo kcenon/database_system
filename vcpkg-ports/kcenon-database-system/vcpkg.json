@@ -9,10 +9,6 @@
   "dependencies": [
     "kcenon-common-system",
     {
-      "name": "asio",
-      "version>=": "1.30.2"
-    },
-    {
       "name": "vcpkg-cmake",
       "host": true
     },

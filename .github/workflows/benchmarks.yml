@@ -34,7 +34,7 @@ jobs:
       fail-fast: false
       matrix:
         # Ubuntu 24.04 and macOS 14 for full C++20 std::format support
-        os: [ubuntu-24.04, macos-14]
+        os: [ubuntu-24.04, macos-15]
         compiler: [clang]
         build_type: [Release]
 

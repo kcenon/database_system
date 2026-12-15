@@ -453,4 +453,56 @@ TEST(ConnectionPoolTest, PooledConnectionMoveTransfersLease)
 	EXPECT_EQ(stats.active_connections, 1u);
 }
 
+TEST(ConnectionPoolTest, ExhaustionStormWithTransientBackendDisconnectsRecovers)
+{
+	pool_config cfg;
+	cfg.min_size = 1;
+	cfg.max_size = 4;
+	cfg.acquire_timeout = 200ms;
+
+	auto factory = std::make_shared<counting_factory>();
+	auto pool = connection_pool::create(cfg, [factory]() { return (*factory)(); });
+
+	constexpr int kThreads = 12;
+	constexpr int kIters = 25;
+	std::atomic<int> acquired{0};
+	std::atomic<int> broken_marked{0};
+
+	std::vector<std::thread> workers;
+	workers.reserve(kThreads);
+	for (int t = 0; t < kThreads; ++t) {
+		workers.emplace_back([&, t] {
+			for (int i = 0; i < kIters; ++i) {
+				auto res = pool->acquire();
+				if (!res.is_ok()) {
+					continue;
+				}
+				acquired.fetch_add(1, std::memory_order_relaxed);
+				auto conn = std::move(res.value());
+				std::this_thread::sleep_for(1ms);
+				if (((t + i) % 4) == 0) {
+					conn.mark_broken();
+					broken_marked.fetch_add(1, std::memory_order_relaxed);
+				}
+			}
+		});
+	}
+
+	for (auto& w : workers) {
+		w.join();
+	}
+
+	EXPECT_GT(acquired.load(), 0);
+	EXPECT_GT(broken_marked.load(), 0);
+
+	// After storm settles, pool must have zero leaked active leases and serve fresh connections.
+	auto stats = pool->stats();
+	EXPECT_EQ(stats.active_connections, 0u);
+	EXPECT_LE(stats.total_connections, cfg.max_size);
+
+	auto recovered = pool->acquire();
+	ASSERT_TRUE(recovered.is_ok());
+	EXPECT_TRUE(recovered.value().valid());
+}
+
 } // namespace

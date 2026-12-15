@@ -28,7 +28,7 @@ jobs:
             compiler: clang
             triplet: x64-linux
           # macOS 14 (Sonoma) with latest Apple Clang
-          - os: macos-14
+          - os: macos-15
             compiler: clang
             triplet: arm64-osx
           # Windows 2022 with MSVC (already supports std::format)
@@ -116,6 +116,7 @@ jobs:
       run: |
         echo "CC=clang" >> $GITHUB_ENV
         echo "CXX=clang++" >> $GITHUB_ENV
+        echo "MACOSX_DEPLOYMENT_TARGET=15.4" >> $GITHUB_ENV
 
     - name: Set up compiler (MSVC)
       if: matrix.compiler == 'msvc'

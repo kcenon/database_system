@@ -7,8 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-12-15
+
 ### Added
 
+- Define in-tree `database_system::database_system` CMake `ALIAS` target so `FetchContent` and `add_subdirectory` consumers link identically to `find_package` ([#609](https://github.com/kcenon/database_system/issues/609)).
+- Add pool exhaustion and disconnect-storm stability tests and diagnostic soak CI workflow with blocking scheduled mode ([#646](https://github.com/kcenon/database_system/pull/646), [#649](https://github.com/kcenon/database_system/pull/649)).
+- Adopt shared interleaved A/B performance regression CI workflow ([#645](https://github.com/kcenon/database_system/pull/645)).
 - Thread-safe `connection_pool` with RAII `pooled_connection` lease handle, bounded
   sizing, acquisition timeout, and transparent replacement of broken connections.
   The pool is backend-agnostic and lives alongside existing direct-connection APIs
@@ -24,6 +29,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Synchronize ecosystem integration documentation with 14-repository hierarchy ([#650](https://github.com/kcenon/database_system/pull/650)).
+- Fix `query_builder::set()` to accumulate columns across chained calls ([#647](https://github.com/kcenon/database_system/pull/647)).
+- Fix README package/target names, FetchContent tag, and CI verification claims ([#609](https://github.com/kcenon/database_system/issues/609), [#648](https://github.com/kcenon/database_system/pull/648)).
+- Remove unused Asio dependency and migrate CI runners to `macos-15` ([#643](https://github.com/kcenon/database_system/pull/643)).
 - **BREAKING:** Remapped every non-zero `kcenon::database::error_code` enumerator
   into common_system's reserved `database_system` band `[-599, -500]`. The old
   values collided with common's `common_errors` band (`-1..-99`): casting the
@@ -41,10 +50,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   system) is now routed through these in-band codes, so the shared error registry
   attributes them to the `DatabaseSystem` category. Any consumer comparing against
   the old numeric values must update. This is a SemVer-major break for callers that
-  read raw `error_info::code`; it must ship as **v1.1.0 coordinated with the
-  ecosystem** — the version bump and release are owner-coordinated and are
-  intentionally not performed here
-  ([#600](https://github.com/kcenon/database_system/issues/600)).
+  read raw `error_info::code` and therefore ships as **v2.0.0** per Decision D3
+  ([`kcenon/common_system#766`](https://github.com/kcenon/common_system/issues/766),
+  [#600](https://github.com/kcenon/database_system/issues/600)).
 - Internal namespace migrated from `database::` to `kcenon::database::` so the
   namespace matches the canonical `kcenon/database/...` include path. All in-tree
   namespace definitions (headers, sources, and C++20 module partitions) now open
@@ -62,13 +70,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Header path `<database/...>` is deprecated; use `<kcenon/database/...>`.
   Forwarding stubs at the legacy paths emit `#pragma message` warnings and
   include the canonical headers. Set `DATABASE_DISABLE_LEGACY_HEADERS=ON` to
-  opt out. **Stubs will be removed in version 2.0.0** (removing a public include
-  path is a breaking change, hence a major bump)
+  opt out. **Stubs remain available in 2.0.0 and are scheduled for removal in 3.0.0**
   ([#582](https://github.com/kcenon/database_system/issues/582),
   part of [#577](https://github.com/kcenon/database_system/issues/577)).
 - Namespace `database::` is deprecated; use `kcenon::database::`. The compat
   alias in `kcenon/database/compat.h` keeps the old spelling working. **The alias
-  will be removed in version 2.0.0**, in the same breaking-change window as the
+  remains available in 2.0.0 and is scheduled for removal in 3.0.0**, in the same breaking-change window as the
   legacy `<database/...>` include shims, so consumers migrate include path and
   namespace together ([#591](https://github.com/kcenon/database_system/issues/591)).
 
@@ -82,7 +89,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   default surfaces are intentionally different: direct CMake defaults ecosystem
   integration ON with graceful fallback, while the vcpkg default ships only the
   `postgresql` feature). Documented the legacy `<database/...>` shim and
-  `database::` namespace-alias lifecycle (both removed in **2.0.0**). Linked the
+  `database::` namespace-alias lifecycle (retained in **2.0.0**, scheduled for removal in **3.0.0**). Linked the
   matrix from `README.md`, `README.kr.md`, and `docs/advanced/CURRENT_STATE.md`,
   extended the README build-option tables with the integration/OpenSSL/legacy
   options, and surfaced MongoDB/Redis experimental status at every introduction
@@ -134,6 +141,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - codecov.io integration
 - Cross-platform support (Linux, macOS, Windows)
 
-[Unreleased]: https://github.com/kcenon/database_system/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/kcenon/database_system/compare/v2.0.0...HEAD
+[2.0.0]: https://github.com/kcenon/database_system/compare/v1.0.0...v2.0.0
 [1.0.0]: https://github.com/kcenon/database_system/compare/v0.1.0...v1.0.0
 [0.1.0]: https://github.com/kcenon/database_system/releases/tag/v0.1.0

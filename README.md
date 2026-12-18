@@ -179,4 +179,4 @@ See [docs/ECOSYSTEM.md](docs/ECOSYSTEM.md) for the dependency matrix and [kcenon
 
 Contributions are welcome via Pull Request; see [docs/contributing/CONTRIBUTING.md](docs/contributing/CONTRIBUTING.md) and [GitHub Issues](https://github.com/kcenon/database_system/issues).
 
-Licensed under the BSD 3-Clause License — see [LICENSE](LICENSE) for details.
+Licensed under the Apache-2.0 WITH LLVM-exception license — see [LICENSE](LICENSE) for details.

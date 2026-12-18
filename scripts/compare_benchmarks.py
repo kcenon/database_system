@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# BSD 3-Clause License
+# SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 #
 # Copyright (c) 2021-2025
 #

@@ -134,7 +134,7 @@ database_system/
 │       └── build-Doxygen.yaml     # Documentation build
 ├── CMakeLists.txt                 # Main CMake configuration
 ├── vcpkg.json                     # vcpkg dependencies
-├── LICENSE                        # BSD 3-Clause License
+├── LICENSE                        # Apache-2.0 WITH LLVM-exception
 └── README.md                      # Main README (simplified)
 ```
 

@@ -4,7 +4,7 @@
   "port-version": 2,
   "description": "Pure, lightweight C++20 Core DAL library with unified access to PostgreSQL, SQLite, MongoDB, and Redis",
   "homepage": "https://github.com/kcenon/database_system",
-  "license": "BSD-3-Clause",
+  "license": "Apache-2.0 WITH LLVM-exception",
   "supports": "!(uwp | xbox)",
   "dependencies": [
     "kcenon-common-system",

@@ -79,7 +79,7 @@ category: "GUID"
 ### 현재 상태
 - **최신 릴리스**: 2025년 1월 19일
 - **C++ 표준**: C++20
-- **라이선스**: BSD 3-Clause
+- **라이선스**: Apache-2.0 WITH LLVM-exception
 
 ### 지원 데이터베이스
 - ✅ **PostgreSQL** - 고급 기능 완전 지원

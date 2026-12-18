@@ -459,4 +459,4 @@ SELECT category_id, COUNT(*) FROM expensive_products GROUP BY category_id;
 ```
 
 ## License
-These samples are provided under the same BSD 3-Clause License as the Database System project.
+These samples are provided under the same Apache-2.0 WITH LLVM-exception as the Database System project.

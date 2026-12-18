@@ -136,7 +136,7 @@ database_system/
 │       └── build-Doxygen.yaml     # 문서 빌드
 ├── CMakeLists.txt                 # 메인 CMake 설정
 ├── vcpkg.json                     # vcpkg 의존성
-├── LICENSE                        # BSD 3-Clause 라이선스
+├── LICENSE                        # Apache-2.0 WITH LLVM-exception 라이선스
 └── README.md                      # 메인 README
 ```
 

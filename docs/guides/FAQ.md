@@ -201,7 +201,7 @@ For more details, see [Quick Start Guide](QUICK_START.md) or [Build Guide](BUILD
 
 ### Q: Can I use database_system in a commercial project?
 
-**A:** Yes, database_system is licensed under BSD 3-Clause license, which allows commercial use. See [LICENSE](../../LICENSE) for details.
+**A:** Yes, database_system is licensed under Apache-2.0 WITH LLVM-exception, which allows commercial use. See [LICENSE](../../LICENSE) for details.
 
 ### Q: What's the difference between unified_database_system and database_manager?
 

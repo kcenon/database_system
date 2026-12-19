@@ -51,20 +51,21 @@ inline bool fast_parse_uint64(std::string_view sv, uint64_t& out) noexcept
 	return ec == std::errc() && ptr == sv.data() + sv.size();
 }
 
-inline bool fast_parse_double(std::string_view sv, double& out)
+template <typename T>
+inline bool fast_parse_double_impl(std::string_view sv, T& out)
 {
 	if (sv.empty()) {
 		return false;
 	}
 
-	if constexpr (has_fp_from_chars<double>) {
+	if constexpr (has_fp_from_chars<T>) {
 		auto [ptr, ec] = std::from_chars(sv.data(), sv.data() + sv.size(), out);
 		if (ec == std::errc() && ptr == sv.data() + sv.size()) {
 			return true;
 		}
 	}
 
-	auto parse_cstr = [sv](const char* cstr, double& result) -> bool {
+	auto parse_cstr = [sv](const char* cstr, T& result) -> bool {
 		errno = 0;
 		char* end = nullptr;
 		const double val = std::strtod(cstr, &end);
@@ -74,7 +75,7 @@ inline bool fast_parse_double(std::string_view sv, double& out)
 		if (errno == ERANGE && (val == HUGE_VAL || val == -HUGE_VAL)) {
 			return false;
 		}
-		result = val;
+		result = static_cast<T>(val);
 		return true;
 	};
 
@@ -87,6 +88,11 @@ inline bool fast_parse_double(std::string_view sv, double& out)
 
 	std::string heap_buf(sv);
 	return parse_cstr(heap_buf.c_str(), out);
+}
+
+inline bool fast_parse_double(std::string_view sv, double& out)
+{
+	return fast_parse_double_impl<double>(sv, out);
 }
 
 inline void append_int64(std::string& out, int64_t val)
@@ -107,11 +113,12 @@ inline void append_uint64(std::string& out, uint64_t val)
 	}
 }
 
-inline void append_double(std::string& out, double val, int precision = 0)
+template <typename T>
+inline void append_double_impl(std::string& out, T val, int precision = 0)
 {
 	char buf[64];
 	if (precision > 0) {
-		if constexpr (has_fp_to_chars_precision<double>) {
+		if constexpr (has_fp_to_chars_precision<T>) {
 			auto [ptr, ec] = std::to_chars(
 				buf, buf + sizeof(buf), val, std::chars_format::general, precision);
 			if (ec == std::errc()) {
@@ -119,24 +126,29 @@ inline void append_double(std::string& out, double val, int precision = 0)
 				return;
 			}
 		}
-		const int len = std::snprintf(buf, sizeof(buf), "%.*g", precision, val);
+		const int len = std::snprintf(buf, sizeof(buf), "%.*g", precision, static_cast<double>(val));
 		if (len > 0 && static_cast<std::size_t>(len) < sizeof(buf)) {
 			out.append(buf, static_cast<std::size_t>(len));
 		}
 		return;
 	}
 
-	if constexpr (has_fp_to_chars<double>) {
+	if constexpr (has_fp_to_chars<T>) {
 		auto [ptr, ec] = std::to_chars(buf, buf + sizeof(buf), val);
 		if (ec == std::errc()) {
 			out.append(buf, ptr);
 			return;
 		}
 	}
-	const int len = std::snprintf(buf, sizeof(buf), "%.15g", val);
+	const int len = std::snprintf(buf, sizeof(buf), "%.15g", static_cast<double>(val));
 	if (len > 0 && static_cast<std::size_t>(len) < sizeof(buf)) {
 		out.append(buf, static_cast<std::size_t>(len));
 	}
+}
+
+inline void append_double(std::string& out, double val, int precision = 0)
+{
+	append_double_impl<double>(out, val, precision);
 }
 
 inline void append_quoted_sql_string(std::string& out, std::string_view sv)

@@ -71,6 +71,12 @@ namespace kcenon::database
 		// UPDATE operations
 		virtual void set_update_table(const std::string& table) = 0;
 		virtual void set_update_data(const std::map<std::string, core::database_value>& data) = 0;
+		virtual void set_update_value(const std::string& field, const core::database_value& value)
+		{
+			std::map<std::string, core::database_value> data;
+			data.emplace(field, value);
+			set_update_data(data);
+		}
 
 		// DELETE operations
 		virtual void set_delete_table(const std::string& table) = 0;
@@ -126,6 +132,7 @@ namespace kcenon::database
 
 			void set_update_table(const std::string& table) override;
 			void set_update_data(const std::map<std::string, core::database_value>& data) override;
+			void set_update_value(const std::string& field, const core::database_value& value) override;
 
 			void set_delete_table(const std::string& table) override;
 
@@ -157,6 +164,8 @@ namespace kcenon::database
 
 			std::string escape_identifier(const std::string& identifier) const;
 			std::string format_value(const core::database_value& value) const;
+			void append_identifier(std::string& out, const std::string& identifier) const;
+			void append_value(std::string& out, const core::database_value& value) const;
 			std::string join_type_to_string(join_type type) const;
 		};
 
@@ -199,6 +208,7 @@ namespace kcenon::database
 
 			void set_update_table(const std::string& table) override;
 			void set_update_data(const std::map<std::string, core::database_value>& data) override;
+			void set_update_value(const std::string& field, const core::database_value& value) override;
 
 			void set_delete_table(const std::string& table) override;
 
@@ -230,6 +240,8 @@ namespace kcenon::database
 
 			std::string to_json(const std::map<std::string, core::database_value>& data) const;
 			std::string value_to_json(const core::database_value& value) const;
+			void append_json(std::string& out, const std::map<std::string, core::database_value>& data) const;
+			void append_value_json(std::string& out, const core::database_value& value) const;
 		};
 #endif // USE_MONGODB
 
@@ -272,6 +284,7 @@ namespace kcenon::database
 
 			void set_update_table(const std::string& table) override;
 			void set_update_data(const std::map<std::string, core::database_value>& data) override;
+			void set_update_value(const std::string& field, const core::database_value& value) override;
 
 			void set_delete_table(const std::string& table) override;
 

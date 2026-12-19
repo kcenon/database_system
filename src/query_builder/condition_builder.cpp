@@ -3,7 +3,6 @@
 // See the LICENSE file in the project root for full license information.
 
 #include <kcenon/database/query_builder/condition_builder.h>
-#include <sstream>
 
 namespace kcenon::database::query {
 
@@ -67,34 +66,39 @@ std::string condition_builder::build(const value_formatter& formatter) const {
         return "";
     }
 
-    std::ostringstream oss;
+    std::string out;
+    out.reserve(nodes_.size() * 32);
     bool first = true;
 
     for (const auto& node : nodes_) {
         if (node.is_group_start) {
             if (!first) {
-                oss << " " << logical_op_to_string(node.op) << " ";
+                out.push_back(' ');
+                out += logical_op_str(node.op);
+                out.push_back(' ');
             }
-            oss << "(";
+            out.push_back('(');
             first = true;
             continue;
         }
 
         if (node.is_group_end) {
-            oss << ")";
+            out.push_back(')');
             first = false;
             continue;
         }
 
         if (!first) {
-            oss << " " << logical_op_to_string(node.op) << " ";
+            out.push_back(' ');
+            out += logical_op_str(node.op);
+            out.push_back(' ');
         }
 
-        oss << format_condition(node.cond, formatter);
+        append_condition(out, node.cond, formatter);
         first = false;
     }
 
-    return oss.str();
+    return out;
 }
 
 bool condition_builder::empty() const {
@@ -106,26 +110,34 @@ void condition_builder::clear() {
     current_group_level_ = 0;
 }
 
-std::string condition_builder::format_condition(const condition& cond,
-                                               const value_formatter& formatter) const {
+void condition_builder::append_condition(std::string& out,
+                                         const condition& cond,
+                                         const value_formatter& formatter) const {
     if (cond.is_raw()) {
-        return cond.raw;
+        out += cond.raw;
+        return;
     }
 
-    std::ostringstream oss;
-    oss << formatter.escape_identifier(cond.field) << " " << cond.op << " ";
+    out += formatter.escape_identifier(cond.field);
+    out.push_back(' ');
+    out += cond.op;
 
-    // Handle special operators
     if (cond.op == "IS NULL" || cond.op == "IS NOT NULL") {
-        // No value needed
-        return formatter.escape_identifier(cond.field) + " " + cond.op;
+        return;
     }
 
-    oss << formatter.format(cond.value);
-    return oss.str();
+    out.push_back(' ');
+    out += formatter.format(cond.value);
 }
 
-std::string condition_builder::logical_op_to_string(logical_op op) const {
+std::string condition_builder::format_condition(const condition& cond,
+                                               const value_formatter& formatter) const {
+    std::string out;
+    append_condition(out, cond, formatter);
+    return out;
+}
+
+const char* condition_builder::logical_op_str(logical_op op) const noexcept {
     switch (op) {
         case logical_op::AND:
             return "AND";
@@ -134,6 +146,10 @@ std::string condition_builder::logical_op_to_string(logical_op op) const {
         default:
             return "AND";
     }
+}
+
+std::string condition_builder::logical_op_to_string(logical_op op) const {
+    return logical_op_str(op);
 }
 
 } // namespace kcenon::database::query

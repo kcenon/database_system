@@ -5,6 +5,7 @@
 #include <kcenon/database/postgres_manager.h>
 
 #include <kcenon/database/core/result.h>
+#include "backends/pg_result_utils.h"
 
 #ifdef USE_POSTGRESQL
 #include <pqxx/pqxx>
@@ -23,16 +24,6 @@
 	std::cerr << "[PostgreSQL] Warning: " << message << std::endl
 #define POSTGRES_LOG_INFO(message) \
 	std::cout << "[PostgreSQL] Info: " << message << std::endl
-
-namespace
-{
-// PostgreSQL type OIDs (from pg_type.h)
-constexpr unsigned int PG_INT4OID = 23;
-constexpr unsigned int PG_INT8OID = 20;
-constexpr unsigned int PG_FLOAT4OID = 700;
-constexpr unsigned int PG_FLOAT8OID = 701;
-constexpr unsigned int PG_BOOLOID = 16;
-}
 
 namespace kcenon::database
 {
@@ -192,7 +183,9 @@ namespace kcenon::database
 			const char* affected_rows = PQcmdTuples(result);
 			uint64_t count = 0;
 			if (affected_rows && *affected_rows) {
-				count = static_cast<uint64_t>(std::stoull(affected_rows));
+				if (!detail::fast_parse_uint64(affected_rows, count)) {
+					count = static_cast<uint64_t>(std::stoull(affected_rows));
+				}
 			}
 			PQclear(result);
 			return count;
@@ -222,28 +215,7 @@ namespace kcenon::database
 			pqxx::result pqxx_result = txn.exec(query_string);
 			txn.commit();
 
-			for (const auto& row : pqxx_result) {
-				core::database_row db_row;
-				for (size_t i = 0; i < row.size(); ++i) {
-					std::string column_name = pqxx_result.column_name(i);
-					if (row[i].is_null()) {
-						db_row[column_name] = nullptr;
-					} else {
-						if (row[i].type() == PG_INT8OID ||
-							row[i].type() == PG_INT4OID) {
-							db_row[column_name] = row[i].as<int64_t>();
-						} else if (row[i].type() == PG_FLOAT8OID ||
-								   row[i].type() == PG_FLOAT4OID) {
-							db_row[column_name] = row[i].as<double>();
-						} else if (row[i].type() == PG_BOOLOID) {
-							db_row[column_name] = row[i].as<bool>();
-						} else {
-							db_row[column_name] = row[i].as<std::string>();
-						}
-					}
-				}
-				result.push_back(std::move(db_row));
-			}
+			detail::materialize_pqxx_result(pqxx_result, result);
 			return result;
 		} catch (const std::exception& e) {
 			last_error_ = std::string("Select query error: ") + e.what();
@@ -259,32 +231,7 @@ namespace kcenon::database
 				return kcenon::common::error_info{static_cast<int>(error_code::query_failed), last_error_, "postgres_manager"};
 			}
 
-			int rows = PQntuples(pg_result);
-			int cols = PQnfields(pg_result);
-
-			for (int row = 0; row < rows; ++row) {
-				core::database_row db_row;
-				for (int col = 0; col < cols; ++col) {
-					std::string column_name = PQfname(pg_result, col);
-					if (PQgetisnull(pg_result, row, col)) {
-						db_row[column_name] = nullptr;
-					} else {
-						const char* value = PQgetvalue(pg_result, row, col);
-						Oid type_oid = PQftype(pg_result, col);
-
-						if (type_oid == 20 || type_oid == 21 || type_oid == 23) { // int8, int2, int4
-							db_row[column_name] = static_cast<int64_t>(std::stoll(value));
-						} else if (type_oid == 700 || type_oid == 701) { // float4, float8
-							db_row[column_name] = std::stod(value);
-						} else if (type_oid == 16) { // bool
-							db_row[column_name] = (*value == 't' || *value == '1');
-						} else {
-							db_row[column_name] = std::string(value);
-						}
-					}
-				}
-				result.push_back(std::move(db_row));
-			}
+			detail::materialize_libpq_result(pg_result, result);
 			PQclear(pg_result);
 			return result;
 		} catch (const std::exception& e) {

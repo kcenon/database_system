@@ -97,6 +97,13 @@ private:
 	// Metrics storage
 	database_metrics metrics_;
 	std::vector<std::chrono::microseconds> query_latencies_;
+	std::size_t latency_head_{0};
+	std::size_t latency_count_{0};
+	std::int64_t latency_sum_us_{0};
+	std::size_t min_latency_count_{0};
+	std::size_t max_latency_count_{0};
+	bool min_max_dirty_{false};
+	bool percentiles_dirty_{false};
 	std::unordered_map<std::string, double> generic_metrics_;
 };
 

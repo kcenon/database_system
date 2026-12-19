@@ -253,3 +253,40 @@ TEST_F(ImmutableQueryBuilderTest, ComplexQueryComposition) {
 	EXPECT_NE(sql.find("ORDER BY"), std::string::npos);
 	EXPECT_NE(sql.find("LIMIT 50"), std::string::npos);
 }
+
+TEST_F(ImmutableQueryBuilderTest, RvalueMoveChainingProducesExactSql) {
+	std::string lvalue_before = builder_.build();
+
+	std::string moved_sql = immutable_query_builder("orders")
+		.select({"id", "total"})
+		.join("customers", "orders.customer_id = customers.id", join_type::inner)
+		.where("status", "=", std::string("paid"))
+		.where("deleted_at", "IS", nullptr)
+		.group_by({"id", "total"})
+		.having("total > 0")
+		.order_by("id", sort_order::desc)
+		.limit(25)
+		.offset(5)
+		.build_for_database(database_types::postgres);
+
+	EXPECT_NE(moved_sql.find("SELECT \"id\", \"total\" FROM \"orders\""), std::string::npos);
+	EXPECT_NE(moved_sql.find("INNER JOIN \"customers\""), std::string::npos);
+	EXPECT_NE(moved_sql.find("status = 'paid'"), std::string::npos);
+	EXPECT_NE(moved_sql.find("deleted_at IS NULL"), std::string::npos);
+	EXPECT_NE(moved_sql.find("GROUP BY \"id\", \"total\""), std::string::npos);
+	EXPECT_NE(moved_sql.find("HAVING total > 0"), std::string::npos);
+	EXPECT_NE(moved_sql.find("ORDER BY \"id\" DESC"), std::string::npos);
+	EXPECT_NE(moved_sql.find("LIMIT 25 OFFSET 5"), std::string::npos);
+
+	// Lvalue builder remains completely unmodified.
+	EXPECT_EQ(builder_.build(), lvalue_before);
+}
+
+TEST_F(ImmutableQueryBuilderTest, LvalueDerivedFromConstRemainsImmutableWhenChainedAsRvalue) {
+	const auto base = builder_.select({"id"}).where("active", "=", true);
+	auto copy = base;
+	std::string derived_sql = std::move(copy).limit(10).offset(2).build();
+
+	EXPECT_EQ(base.build().find("LIMIT"), std::string::npos);
+	EXPECT_NE(derived_sql.find("LIMIT 10 OFFSET 2"), std::string::npos);
+}

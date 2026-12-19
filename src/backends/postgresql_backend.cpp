@@ -50,6 +50,33 @@ void build_pqxx_params(
 		}, val);
 	}
 }
+
+// Case-insensitive check: does `query` begin with `keyword` (surrounded by
+// whitespace/EOS/semicolon)? Used to detect BEGIN / COMMIT / ROLLBACK /
+// ROLLBACK TO ... transaction-control statements in execute_query so the
+// persistent pqxx::work can be opened, committed, or aborted across calls.
+bool query_starts_with(const std::string& query, const char* keyword) {
+	const std::size_t n = std::strlen(keyword);
+	std::size_t i = 0;
+	while (i < query.size() &&
+	       std::isspace(static_cast<unsigned char>(query[i]))) {
+		++i;
+	}
+	if (query.size() - i < n) {
+		return false;
+	}
+	for (std::size_t k = 0; k < n; ++k) {
+		if (std::tolower(static_cast<unsigned char>(query[i + k])) !=
+		    std::tolower(static_cast<unsigned char>(keyword[k]))) {
+			return false;
+		}
+	}
+	if (i + n == query.size()) {
+		return true;
+	}
+	const char c = query[i + n];
+	return std::isspace(static_cast<unsigned char>(c)) || c == ';';
+}
 #elif defined(HAVE_LIBPQ)
 void build_libpq_params(
 	const std::vector<database::core::database_value>& params,
@@ -84,33 +111,6 @@ void build_libpq_params(
 			}
 		}, val);
 	}
-}
-
-// Case-insensitive check: does `query` begin with `keyword` (surrounded by
-// whitespace/EOS/semicolon)? Used to detect BEGIN / COMMIT / ROLLBACK /
-// ROLLBACK TO ... transaction-control statements in execute_query so the
-// persistent pqxx::work can be opened, committed, or aborted across calls.
-bool query_starts_with(const std::string& query, const char* keyword) {
-	const std::size_t n = std::strlen(keyword);
-	std::size_t i = 0;
-	while (i < query.size() &&
-	       std::isspace(static_cast<unsigned char>(query[i]))) {
-		++i;
-	}
-	if (query.size() - i < n) {
-		return false;
-	}
-	for (std::size_t k = 0; k < n; ++k) {
-		if (std::tolower(static_cast<unsigned char>(query[i + k])) !=
-		    std::tolower(static_cast<unsigned char>(keyword[k]))) {
-			return false;
-		}
-	}
-	if (i + n == query.size()) {
-		return true;
-	}
-	const char c = query[i + n];
-	return std::isspace(static_cast<unsigned char>(c)) || c == ';';
 }
 #endif
 }

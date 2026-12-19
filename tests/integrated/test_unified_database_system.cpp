@@ -15,10 +15,13 @@
 #include <kcenon/database/core/backend_registry.h>
 #include <kcenon/database/core/database_backend.h>
 
+#include <atomic>
 #include <iostream>
 #include <cassert>
 #include <chrono>
+#include <future>
 #include <thread>
+#include <vector>
 
 using namespace kcenon::database::integrated;
 
@@ -1122,8 +1125,27 @@ bool test_get_pool_stats() {
     auto connected_stats = db.get_pool_stats();
     ASSERT_TRUE(connected_stats.total_connections == 1,
                 "Connected: total connections should be 1");
-    ASSERT_TRUE(connected_stats.active_connections == 1,
-                "Connected: active connections should be 1");
+    ASSERT_TRUE(connected_stats.idle_connections == 1,
+                "Connected idle: idle connections should be 1");
+    ASSERT_TRUE(connected_stats.active_connections == 0,
+                "Connected idle: active connections should be 0");
+
+    {
+        auto tx = db.begin_transaction();
+        ASSERT_TRUE(tx.is_ok(), "Transaction should begin on pooled connection");
+        auto active_stats = db.get_pool_stats();
+        ASSERT_TRUE(active_stats.active_connections == 1,
+                    "In transaction: active connections should be 1");
+        ASSERT_TRUE(active_stats.idle_connections == 0,
+                    "In transaction: idle connections should be 0");
+        tx.value()->rollback();
+    }
+
+    auto released_stats = db.get_pool_stats();
+    ASSERT_TRUE(released_stats.idle_connections == 1,
+                "After transaction: idle connections should return to 1");
+    ASSERT_TRUE(released_stats.active_connections == 0,
+                "After transaction: active connections should return to 0");
 
     TEST_END();
 }
@@ -1233,6 +1255,105 @@ bool test_transaction_metrics() {
 }
 
 //==============================================================================
+// Test: Concurrent Pooled Execution and Metrics Safety
+//==============================================================================
+
+bool test_concurrent_pooled_execution() {
+    TEST_START("Concurrent Pooled Execution and Transactions");
+
+    register_stub_backend();
+
+    auto db_result = unified_database_system::create_builder()
+        .set_backend(backend_type::sqlite)
+        .set_connection_string("pooled_test.db")
+        .set_pool_size(2, 4)
+        .enable_async(4)
+        .build();
+    ASSERT_TRUE(db_result.is_ok(), "Pooled builder should succeed");
+    auto db = std::move(db_result.value());
+
+    constexpr int kWorkers = 8;
+    constexpr int kIters = 25;
+    std::atomic<int> failures{0};
+    std::atomic<size_t> expected_commits{0};
+    std::vector<std::thread> workers;
+    workers.reserve(kWorkers);
+
+    for (int w = 0; w < kWorkers; ++w) {
+        workers.emplace_back([&db, &failures, &expected_commits, w]() {
+            for (int i = 0; i < kIters; ++i) {
+                auto sel = db->select("SELECT id, name FROM users");
+                if (!sel.is_ok()) {
+                    failures.fetch_add(1, std::memory_order_relaxed);
+                }
+
+                if ((i % 5) == 0) {
+                    auto tx_res = db->execute_transaction({
+                        "INSERT INTO users VALUES (1)",
+                        "UPDATE users SET name = 'ok'"
+                    });
+                    if (!tx_res.is_ok()) {
+                        failures.fetch_add(1, std::memory_order_relaxed);
+                    } else {
+                        expected_commits.fetch_add(1, std::memory_order_relaxed);
+                    }
+                }
+                if ((i % 7) == 0) {
+                    auto tx = db->begin_transaction();
+                    if (!tx.is_ok()) {
+                        failures.fetch_add(1, std::memory_order_relaxed);
+                    } else {
+                        auto exec_r = tx.value()->execute("SELECT 1");
+                        auto commit_r = tx.value()->commit();
+                        if (!exec_r.is_ok() || !commit_r.is_ok()) {
+                            failures.fetch_add(1, std::memory_order_relaxed);
+                        }
+                    }
+                }
+
+                (void)db->get_pool_stats();
+                (void)db->get_metrics();
+                if (w == 0 && (i % 10) == 0) {
+                    (void)db->check_health();
+                }
+            }
+        });
+    }
+
+    // Exercise async execution alongside worker threads.
+    std::vector<std::future<kcenon::common::Result<query_result>>> futures;
+    for (int i = 0; i < 16; ++i) {
+        futures.push_back(db->execute_async("SELECT 1"));
+    }
+    for (auto& f : futures) {
+        auto r = f.get();
+        if (!r.is_ok()) {
+            failures.fetch_add(1, std::memory_order_relaxed);
+        }
+    }
+
+    for (auto& th : workers) {
+        th.join();
+    }
+
+    ASSERT_TRUE(failures.load() == 0, "All concurrent queries and txns should succeed");
+
+    auto stats = db->get_pool_stats();
+    ASSERT_TRUE(stats.total_connections >= 2 && stats.total_connections <= 4,
+                "Pool size should stay within [2, 4]");
+    ASSERT_TRUE(stats.active_connections == 0,
+                "All connections should be returned after workers complete");
+
+    auto metrics = db->get_metrics();
+    ASSERT_TRUE(metrics.total_queries >= static_cast<size_t>(kWorkers * kIters + 16),
+                "Metrics should count all executed queries");
+    ASSERT_TRUE(metrics.transactions_committed == expected_commits.load(),
+                "Metrics should accurately count committed transactions");
+
+    TEST_END();
+}
+
+//==============================================================================
 // Main Test Runner
 //==============================================================================
 
@@ -1297,6 +1418,7 @@ int main() {
     // Metrics verification tests
     test_metrics_update_on_query();
     test_transaction_metrics();
+    test_concurrent_pooled_execution();
 
     // Cleanup stub backend registration
     unregister_stub_backend();

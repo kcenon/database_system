@@ -505,4 +505,65 @@ TEST(ConnectionPoolTest, ExhaustionStormWithTransientBackendDisconnectsRecovers)
 	EXPECT_TRUE(recovered.value().valid());
 }
 
+TEST(ConnectionPoolTest, ValidatedAcquireRollbackAndWaiterNotification)
+{
+	pool_config cfg;
+	cfg.min_size = 0;
+	cfg.max_size = 2;
+	cfg.validate_on_acquire = true;
+	cfg.acquire_timeout = 200ms;
+
+	auto factory = std::make_shared<counting_factory>();
+	std::atomic<int> validate_calls{0};
+	auto pool = connection_pool::create(
+		cfg,
+		[factory]() { return (*factory)(); },
+		[&](database_backend& backend) {
+			const int call = validate_calls.fetch_add(1, std::memory_order_relaxed);
+			// Fail validation for the first reuse so optimistic count must roll back.
+			return call != 1 && backend.is_initialized();
+		});
+
+	// Populate 1 idle connection without waiters (return path must not notify spuriously).
+	{
+		auto first = pool->acquire();
+		ASSERT_TRUE(first.is_ok());
+	}
+	auto after_first = pool->stats();
+	EXPECT_EQ(after_first.idle_connections, 1u);
+	EXPECT_EQ(after_first.active_connections, 0u);
+
+	// Re-acquire: validator returns false once (roll back invalid idle conn) then succeeds via fresh conn.
+	{
+		auto second = pool->acquire();
+		ASSERT_TRUE(second.is_ok());
+		auto during_second = pool->stats();
+		EXPECT_EQ(during_second.active_connections, 1u);
+	}
+
+	// Concurrent validated storm across multiple threads.
+	constexpr int kThreads = 8;
+	constexpr int kIters = 20;
+	std::vector<std::thread> threads;
+	threads.reserve(kThreads);
+	for (int t = 0; t < kThreads; ++t) {
+		threads.emplace_back([&]() {
+			for (int i = 0; i < kIters; ++i) {
+				auto conn = pool->acquire();
+				if (conn.is_ok()) {
+					std::this_thread::sleep_for(500us);
+				}
+			}
+		});
+	}
+	for (auto& t : threads) {
+		t.join();
+	}
+
+	auto settled = pool->stats();
+	EXPECT_EQ(settled.active_connections, 0u);
+	EXPECT_EQ(settled.total_connections, settled.idle_connections);
+	EXPECT_LE(settled.total_connections, cfg.max_size);
+}
+
 } // namespace

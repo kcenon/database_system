@@ -189,33 +189,51 @@ Result<pooled_connection> connection_pool::acquire(std::chrono::milliseconds tim
 
 		// Prefer an idle connection.
 		if (auto backend = take_idle_locked()) {
-			// Validate (with the lock released) before handing out.
-			if (config_.validate_on_acquire) {
-				lock.unlock();
-				const bool ok = validator_(*backend);
-				lock.lock();
-				if (!ok) {
-					// Discard and try to create a replacement.
+			// Optimistically update counters before unlocking for validation so the
+			// common valid path avoids a second mutex lock/unlock round-trip.
+			++active_connections_;
+			++total_acquires_;
+
+			if (!config_.validate_on_acquire) {
+				return pooled_connection(shared_from_this(), std::move(backend));
+			}
+
+			lock.unlock();
+			bool ok = false;
+			try {
+				ok = validator_(*backend);
+			} catch (...) {
+				ok = false;
+			}
+			if (ok) {
+				return pooled_connection(shared_from_this(), std::move(backend));
+			}
+
+			// Validation failed: dispose broken backend outside lock, then roll back.
+			backend.reset();
+			lock.lock();
+			--active_connections_;
+			--total_acquires_;
+			--total_connections_;
+			++replaced_connections_;
+
+			if (shut_down_) {
+				return make_pool_error(error_code::invalid_state,
+				                       "connection_pool has been shut down");
+			}
+
+			auto fresh = create_locked(lock);
+			if (fresh) {
+				if (shut_down_) {
 					--total_connections_;
-					++replaced_connections_;
-					backend.reset();
-					auto fresh = create_locked(lock);
-					if (!fresh) {
-						// Creation failed; loop to wait again or timeout.
-					} else {
-						++active_connections_;
-						++total_acquires_;
-						return pooled_connection(shared_from_this(), std::move(fresh));
-					}
-				} else {
-					++active_connections_;
-					++total_acquires_;
-					return pooled_connection(shared_from_this(), std::move(backend));
+					lock.unlock();
+					fresh.reset();
+					return make_pool_error(error_code::invalid_state,
+					                       "connection_pool has been shut down");
 				}
-			} else {
 				++active_connections_;
 				++total_acquires_;
-				return pooled_connection(shared_from_this(), std::move(backend));
+				return pooled_connection(shared_from_this(), std::move(fresh));
 			}
 		}
 
@@ -223,6 +241,13 @@ Result<pooled_connection> connection_pool::acquire(std::chrono::milliseconds tim
 		if (total_connections_ < config_.max_size) {
 			auto fresh = create_locked(lock);
 			if (fresh) {
+				if (shut_down_) {
+					--total_connections_;
+					lock.unlock();
+					fresh.reset();
+					return make_pool_error(error_code::invalid_state,
+					                       "connection_pool has been shut down");
+				}
 				++active_connections_;
 				++total_acquires_;
 				return pooled_connection(shared_from_this(), std::move(fresh));
@@ -251,6 +276,7 @@ void connection_pool::return_connection(std::unique_ptr<database_backend> backen
 		return;
 	}
 
+	bool should_notify = false;
 	{
 		std::lock_guard<std::mutex> lock(mutex_);
 
@@ -267,13 +293,17 @@ void connection_pool::return_connection(std::unique_ptr<database_backend> backen
 			if (broken) {
 				++replaced_connections_;
 			}
+			should_notify = (!shut_down_ && waiters_ > 0);
 		} else {
 			// Return to idle (LIFO keeps the most-recently-used connection hot).
 			idle_.push_back(std::move(backend));
+			should_notify = (waiters_ > 0);
 		}
 	}
 
-	cv_.notify_one();
+	if (should_notify) {
+		cv_.notify_one();
+	}
 }
 
 std::unique_ptr<database_backend> connection_pool::create_locked(std::unique_lock<std::mutex>& lock)

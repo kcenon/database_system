@@ -254,8 +254,37 @@ namespace kcenon::database::monitoring
 		std::chrono::microseconds latency_threshold_{1000000}; // 1 second
 
 		// Metrics storage
+		struct incremental_query_stats {
+			size_t total_queries = 0;
+			size_t successful_queries = 0;
+			size_t failed_queries = 0;
+			int64_t total_time_us = 0;
+			std::chrono::microseconds min_time{std::chrono::microseconds::max()};
+			std::chrono::microseconds max_time{0};
+			size_t min_count = 0;
+			size_t max_count = 0;
+			bool min_max_dirty = false;
+			std::unordered_map<std::string, size_t> error_counts;
+
+			void add(const query_metrics& m);
+			void remove(const query_metrics& m);
+			void reset();
+		};
+
+		void prune_expired_locked(std::chrono::steady_clock::time_point cutoff);
+		void refresh_min_max_locked(
+			incremental_query_stats& stats,
+			database_types filter_type,
+			bool filter_by_type) const;
+
 		mutable std::mutex metrics_mutex_;
 		std::vector<query_metrics> query_history_;
+		size_t history_head_{0};
+		size_t history_count_{0};
+		bool history_is_sorted_{true};
+		std::chrono::steady_clock::time_point last_start_time_{};
+		incremental_query_stats overall_stats_;
+		std::unordered_map<database_types, incremental_query_stats> db_stats_;
 		std::unordered_map<database_types, connection_metrics> connection_metrics_;
 		std::vector<performance_alert> alerts_;
 
@@ -269,9 +298,8 @@ namespace kcenon::database::monitoring
 		std::condition_variable cleanup_cv_;
 		std::mutex cleanup_mutex_;
 
-		// Query caching for pattern analysis
-		std::unordered_map<std::string, size_t> query_patterns_;
-		std::unordered_map<std::string, std::chrono::microseconds> query_avg_times_;
+		// Query caching for pattern analysis: hash -> (count, total_time_us)
+		std::unordered_map<std::string, std::pair<size_t, int64_t>> query_pattern_stats_;
 	};
 
 	/**

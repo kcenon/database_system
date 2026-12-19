@@ -5,9 +5,9 @@
 #include <kcenon/database/integrated/adapters/backends/fallback_monitoring_backend.h>
 
 #include <kcenon/database/core/result.h>
+#include "integrated/adapters/backends/latency_ring_buffer.h"
 
 #include <algorithm>
-#include <numeric>
 #include <sstream>
 
 namespace
@@ -74,6 +74,13 @@ common::VoidResult fallback_monitoring_backend::shutdown()
 	std::lock_guard<std::mutex> lock(mutex_);
 	metrics_ = database_metrics{};
 	query_latencies_.clear();
+	latency_head_ = 0;
+	latency_count_ = 0;
+	latency_sum_us_ = 0;
+	min_latency_count_ = 0;
+	max_latency_count_ = 0;
+	min_max_dirty_ = false;
+	percentiles_dirty_ = false;
 	generic_metrics_.clear();
 	initialized_ = false;
 	return common::ok();
@@ -192,6 +199,13 @@ common::VoidResult fallback_monitoring_backend::reset()
 	std::lock_guard<std::mutex> lock(mutex_);
 	metrics_ = database_metrics{};
 	query_latencies_.clear();
+	latency_head_ = 0;
+	latency_count_ = 0;
+	latency_sum_us_ = 0;
+	min_latency_count_ = 0;
+	max_latency_count_ = 0;
+	min_max_dirty_ = false;
+	percentiles_dirty_ = false;
 	generic_metrics_.clear();
 	return common::ok();
 }
@@ -215,16 +229,25 @@ void fallback_monitoring_backend::record_query_execution(std::chrono::microsecon
 		metrics_.query_success_rate = static_cast<double>(metrics_.successful_queries) / metrics_.total_queries;
 	}
 
-	query_latencies_.push_back(duration);
-
-	// Keep last 1000 samples
-	const size_t max_samples = 1000;
-	if (query_latencies_.size() > max_samples)
-	{
-		query_latencies_.erase(query_latencies_.begin());
-	}
-
-	update_avg_latency();
+	constexpr std::size_t kFallbackMaxSamples = 1000;
+	detail::record_latency_sample(
+		detail::latency_ring_view{
+			query_latencies_,
+			kFallbackMaxSamples,
+			latency_head_,
+			latency_count_,
+			latency_sum_us_,
+			min_latency_count_,
+			max_latency_count_,
+			min_max_dirty_,
+			percentiles_dirty_,
+			metrics_.min_query_latency,
+			metrics_.max_query_latency,
+			metrics_.avg_query_latency,
+			metrics_.p95_query_latency,
+			metrics_.p99_query_latency
+		},
+		duration);
 }
 
 void fallback_monitoring_backend::record_connection_acquired()
@@ -285,6 +308,7 @@ common::Result<database_metrics> fallback_monitoring_backend::get_database_metri
 	}
 
 	std::lock_guard<std::mutex> lock(mutex_);
+	update_avg_latency();
 	metrics_.timestamp = std::chrono::system_clock::now();
 	return metrics_;
 }
@@ -314,51 +338,59 @@ std::string fallback_monitoring_backend::export_prometheus_metrics()
 
 std::chrono::microseconds fallback_monitoring_backend::calculate_percentile(double percentile)
 {
-	if (query_latencies_.empty())
+	if (latency_count_ == 0)
 	{
 		return std::chrono::microseconds(0);
 	}
 
-	auto sorted = query_latencies_;
-	std::sort(sorted.begin(), sorted.end());
-
-	size_t idx = static_cast<size_t>(sorted.size() * percentile);
-	if (idx >= sorted.size())
+	std::vector<std::chrono::microseconds> scratch;
+	scratch.reserve(latency_count_);
+	const std::size_t buf_size = query_latencies_.size();
+	const std::size_t first_chunk = std::min(latency_count_, buf_size - latency_head_);
+	scratch.insert(
+		scratch.end(),
+		query_latencies_.begin() + static_cast<std::ptrdiff_t>(latency_head_),
+		query_latencies_.begin() + static_cast<std::ptrdiff_t>(latency_head_ + first_chunk));
+	if (first_chunk < latency_count_)
 	{
-		idx = sorted.size() - 1;
+		scratch.insert(
+			scratch.end(),
+			query_latencies_.begin(),
+			query_latencies_.begin() + static_cast<std::ptrdiff_t>(latency_count_ - first_chunk));
 	}
 
-	return sorted[idx];
+	std::size_t idx = static_cast<std::size_t>(
+		percentile * static_cast<double>(scratch.size() - 1));
+	if (idx >= scratch.size())
+	{
+		idx = scratch.size() - 1;
+	}
+	std::nth_element(
+		scratch.begin(),
+		scratch.begin() + static_cast<std::ptrdiff_t>(idx),
+		scratch.end());
+	return scratch[idx];
 }
 
 void fallback_monitoring_backend::update_avg_latency()
 {
-	if (query_latencies_.empty())
-	{
-		return;
-	}
-
-	auto sum = std::accumulate(
-		query_latencies_.begin(), query_latencies_.end(), std::chrono::microseconds(0));
-	metrics_.avg_query_latency = std::chrono::microseconds(sum.count() / query_latencies_.size());
-
-	metrics_.min_query_latency = *std::min_element(query_latencies_.begin(), query_latencies_.end());
-	metrics_.max_query_latency = *std::max_element(query_latencies_.begin(), query_latencies_.end());
-
-	auto sorted = query_latencies_;
-	std::sort(sorted.begin(), sorted.end());
-
-	size_t p95_idx = static_cast<size_t>(sorted.size() * 0.95);
-	size_t p99_idx = static_cast<size_t>(sorted.size() * 0.99);
-
-	if (p95_idx < sorted.size())
-	{
-		metrics_.p95_query_latency = sorted[p95_idx];
-	}
-	if (p99_idx < sorted.size())
-	{
-		metrics_.p99_query_latency = sorted[p99_idx];
-	}
+	constexpr std::size_t kFallbackMaxSamples = 1000;
+	detail::flush_latency_derived_metrics(detail::latency_ring_view{
+		query_latencies_,
+		kFallbackMaxSamples,
+		latency_head_,
+		latency_count_,
+		latency_sum_us_,
+		min_latency_count_,
+		max_latency_count_,
+		min_max_dirty_,
+		percentiles_dirty_,
+		metrics_.min_query_latency,
+		metrics_.max_query_latency,
+		metrics_.avg_query_latency,
+		metrics_.p95_query_latency,
+		metrics_.p99_query_latency
+	});
 }
 
 } // namespace backends

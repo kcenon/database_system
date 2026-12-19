@@ -737,3 +737,54 @@ TEST_F(QueryTimerTest, SetRowsAffected) {
 	ASSERT_EQ(recent.size(), 1u);
 	EXPECT_EQ(recent[0].rows_affected, 42u);
 }
+
+TEST_F(PerformanceMonitorQueryTest, IncrementalStatsMatchBeyondHistoryCap) {
+	constexpr size_t kTotal = 12000;
+	constexpr size_t kWindow = 10000;
+	int64_t expected_sum_us = 0;
+	int64_t expected_min_us = 1000000;
+	int64_t expected_max_us = 0;
+	uint64_t expected_success = 0;
+	uint64_t expected_fail = 0;
+
+	for (size_t i = 0; i < kTotal; ++i) {
+		const int64_t us = static_cast<int64_t>((i % 200) + 10);
+		const bool ok = (i % 10 != 0);
+		const auto db = (i % 2 == 0) ? database_types::postgres : database_types::sqlite;
+		monitor_->record_query_metrics(
+			make_query("pattern_" + std::to_string(i % 12),
+			           std::chrono::microseconds(us),
+			           ok,
+			           db,
+			           ok ? "" : "err_timeout"));
+
+		// Default max_metrics_history_ is 10000; older records are evicted from sliding window.
+		if (i >= kTotal - kWindow) {
+			expected_sum_us += us;
+			expected_min_us = std::min(expected_min_us, us);
+			expected_max_us = std::max(expected_max_us, us);
+			if (ok) {
+				++expected_success;
+			} else {
+				++expected_fail;
+			}
+		}
+	}
+
+	auto summary = monitor_->get_performance_summary();
+	EXPECT_EQ(summary.total_queries, kWindow);
+	EXPECT_EQ(summary.successful_queries, expected_success);
+	EXPECT_EQ(summary.failed_queries, expected_fail);
+	EXPECT_EQ(summary.min_query_time.count(), expected_min_us);
+	EXPECT_EQ(summary.max_query_time.count(), expected_max_us);
+	EXPECT_EQ(summary.avg_query_time.count(),
+	          expected_sum_us / static_cast<int64_t>(kWindow));
+	EXPECT_EQ(summary.error_counts["err_timeout"], expected_fail);
+
+	auto pg_summary = monitor_->get_performance_summary(database_types::postgres);
+	EXPECT_EQ(pg_summary.total_queries, kWindow / 2);
+
+	monitor_->clear_metrics();
+	auto cleared = monitor_->get_performance_summary();
+	EXPECT_EQ(cleared.total_queries, 0u);
+}

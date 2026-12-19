@@ -9,8 +9,101 @@
 #include <iomanip>
 #include <functional>
 
+namespace
+{
+constexpr std::size_t kMaxQueryHistorySize = 10000;
+}
+
 namespace kcenon::database::monitoring
 {
+	void performance_monitor::incremental_query_stats::add(const query_metrics& m)
+	{
+		++total_queries;
+		if (m.success) {
+			++successful_queries;
+		} else {
+			++failed_queries;
+			++error_counts[m.error_message];
+		}
+
+		total_time_us += m.execution_time.count();
+		if (total_queries == 1) {
+			min_time = m.execution_time;
+			max_time = m.execution_time;
+			min_count = 1;
+			max_count = 1;
+			min_max_dirty = false;
+			return;
+		}
+
+		if (m.execution_time < min_time) {
+			min_time = m.execution_time;
+			min_count = 1;
+		} else if (m.execution_time == min_time) {
+			++min_count;
+		}
+
+		if (m.execution_time > max_time) {
+			max_time = m.execution_time;
+			max_count = 1;
+		} else if (m.execution_time == max_time) {
+			++max_count;
+		}
+	}
+
+	void performance_monitor::incremental_query_stats::remove(const query_metrics& m)
+	{
+		if (total_queries == 0) {
+			return;
+		}
+		--total_queries;
+		if (m.success) {
+			if (successful_queries > 0) {
+				--successful_queries;
+			}
+		} else {
+			if (failed_queries > 0) {
+				--failed_queries;
+			}
+			auto it = error_counts.find(m.error_message);
+			if (it != error_counts.end()) {
+				if (--(it->second) == 0) {
+					error_counts.erase(it);
+				}
+			}
+		}
+
+		total_time_us -= m.execution_time.count();
+		if (total_queries == 0) {
+			reset();
+			return;
+		}
+
+		if (m.execution_time == min_time && min_count > 0) {
+			if (--min_count == 0) {
+				min_max_dirty = true;
+			}
+		}
+		if (m.execution_time == max_time && max_count > 0) {
+			if (--max_count == 0) {
+				min_max_dirty = true;
+			}
+		}
+	}
+
+	void performance_monitor::incremental_query_stats::reset()
+	{
+		total_queries = 0;
+		successful_queries = 0;
+		failed_queries = 0;
+		total_time_us = 0;
+		min_time = std::chrono::microseconds::max();
+		max_time = std::chrono::microseconds{0};
+		min_count = 0;
+		max_count = 0;
+		min_max_dirty = false;
+		error_counts.clear();
+	}
 	// performance_alert implementation
 	performance_alert::performance_alert(alert_type type, const std::string& message,
 	                                     std::chrono::steady_clock::time_point timestamp)
@@ -76,9 +169,14 @@ namespace kcenon::database::monitoring
 #endif
 
 		if (is_sanitizer_build) {
-			// Sanitizer build detected - disable background thread
+			// Sanitizer build detected - disable background thread.
+			// Synchronize diagnostic log so concurrent construction stays TSAN-clean.
 			cleanup_running_ = false;
-			std::cout << "performance_monitor: background cleanup thread disabled (sanitizer build)" << std::endl;
+			static std::once_flag sanitizer_log_once;
+			std::call_once(sanitizer_log_once, []() {
+				std::cout << "performance_monitor: background cleanup thread disabled (sanitizer build)"
+				          << std::endl;
+			});
 		} else {
 			// Normal build - start background cleanup thread
 			cleanup_thread_ = std::thread(&performance_monitor::cleanup_thread, this);
@@ -106,30 +204,78 @@ namespace kcenon::database::monitoring
 		if (!monitoring_enabled_) return;
 
 		bool slow_query = false;
+		bool high_error_rate = false;
+		bool high_latency = false;
+		double err_rate = 0.0;
+		int64_t avg_us = 0;
+
 		{
 			std::lock_guard<std::mutex> lock(metrics_mutex_);
-			query_history_.push_back(metrics);
 
-			// Update query patterns
-			query_patterns_[metrics.query_hash]++;
+			if (history_count_ > 0 && metrics.start_time != std::chrono::steady_clock::time_point{}) {
+				if (metrics.start_time < last_start_time_) {
+					history_is_sorted_ = false;
+				}
+				last_start_time_ = metrics.start_time;
 
-			auto& avg_time = query_avg_times_[metrics.query_hash];
-			auto count = query_patterns_[metrics.query_hash];
-			avg_time = std::chrono::microseconds(
-				(avg_time.count() * (count - 1) + metrics.execution_time.count()) / count);
+				if (retention_period_.count() > 0 && history_is_sorted_ &&
+				    metrics.start_time.time_since_epoch() > retention_period_) {
+					prune_expired_locked(metrics.start_time - retention_period_);
+				}
+			} else if (history_count_ == 0) {
+				last_start_time_ = metrics.start_time;
+				history_is_sorted_ = true;
+			}
 
-			// Check for slow queries (evaluate under lock, act outside)
+			// Bounded circular buffer push (O(1))
+			if (query_history_.size() < kMaxQueryHistorySize && history_head_ == 0) {
+				query_history_.push_back(metrics);
+				++history_count_;
+			} else if (history_count_ < query_history_.size()) {
+				const size_t tail = (history_head_ + history_count_) % query_history_.size();
+				query_history_[tail] = metrics;
+				++history_count_;
+			} else {
+				const query_metrics& evicted = query_history_[history_head_];
+				overall_stats_.remove(evicted);
+				db_stats_[evicted.db_type].remove(evicted);
+				query_history_[history_head_] = metrics;
+				history_head_ = (history_head_ + 1) % query_history_.size();
+			}
+
+			overall_stats_.add(metrics);
+			db_stats_[metrics.db_type].add(metrics);
+
+			// Single hash lookup for pattern statistics
+			auto& pattern_stat = query_pattern_stats_[metrics.query_hash];
+			++pattern_stat.first;
+			pattern_stat.second += metrics.execution_time.count();
+
+			// Evaluate all alert conditions in O(1) under the same lock
 			slow_query = (metrics.execution_time > latency_threshold_);
+			if (overall_stats_.total_queries > 0) {
+				err_rate = static_cast<double>(overall_stats_.failed_queries) /
+					static_cast<double>(overall_stats_.total_queries);
+				avg_us = overall_stats_.total_time_us /
+					static_cast<int64_t>(overall_stats_.total_queries);
+				high_error_rate = (err_rate > error_rate_threshold_);
+				high_latency = (std::chrono::microseconds(avg_us) > latency_threshold_);
+			}
 		}
 
-		// emit_alert and check_thresholds acquire metrics_mutex_ internally,
-		// so they must be called outside the lock scope to avoid deadlock
+		// Emit alerts outside metrics_mutex_ to avoid deadlock
 		if (slow_query) {
 			emit_alert(performance_alert::alert_type::slow_query,
-			          "Slow query detected: " + std::to_string(metrics.execution_time.count()) + "μs");
+			          "Slow query detected: " + std::to_string(metrics.execution_time.count()) + "us");
 		}
-
-		check_thresholds();
+		if (high_error_rate) {
+			emit_alert(performance_alert::alert_type::high_error_rate,
+			          "High error rate: " + std::to_string(err_rate * 100.0) + "%");
+		}
+		if (high_latency) {
+			emit_alert(performance_alert::alert_type::high_latency,
+			          "High average latency: " + std::to_string(avg_us) + "us");
+		}
 	}
 
 	void performance_monitor::record_connection_metrics(database_types db_type, const connection_metrics& metrics)
@@ -171,55 +317,117 @@ namespace kcenon::database::monitoring
 		          std::to_string(execution_time.count()) + "μs)");
 	}
 
+	void performance_monitor::prune_expired_locked(std::chrono::steady_clock::time_point cutoff)
+	{
+		if (history_count_ == 0) {
+			return;
+		}
+
+		if (history_is_sorted_) {
+			const size_t cap = query_history_.size();
+			while (history_count_ > 0 && query_history_[history_head_].start_time < cutoff) {
+				const query_metrics& front = query_history_[history_head_];
+				overall_stats_.remove(front);
+				db_stats_[front.db_type].remove(front);
+				history_head_ = (history_head_ + 1) % cap;
+				--history_count_;
+			}
+			if (history_count_ == 0) {
+				history_head_ = 0;
+			}
+			return;
+		}
+
+		const size_t cap = query_history_.size();
+		std::vector<query_metrics> retained;
+		retained.reserve(history_count_);
+		overall_stats_.reset();
+		db_stats_.clear();
+
+		for (size_t i = 0; i < history_count_; ++i) {
+			const auto& entry = query_history_[(history_head_ + i) % cap];
+			if (entry.start_time >= cutoff) {
+				overall_stats_.add(entry);
+				db_stats_[entry.db_type].add(entry);
+				retained.push_back(entry);
+			}
+		}
+
+		query_history_ = std::move(retained);
+		history_head_ = 0;
+		history_count_ = query_history_.size();
+	}
+
+	void performance_monitor::refresh_min_max_locked(
+		incremental_query_stats& stats,
+		database_types filter_type,
+		bool filter_by_type) const
+	{
+		if (!stats.min_max_dirty || stats.total_queries == 0) {
+			return;
+		}
+
+		std::chrono::microseconds min_t{std::chrono::microseconds::max()};
+		std::chrono::microseconds max_t{0};
+		size_t min_c = 0;
+		size_t max_c = 0;
+		const size_t cap = query_history_.size();
+
+		for (size_t i = 0; i < history_count_; ++i) {
+			const auto& m = query_history_[(history_head_ + i) % cap];
+			if (filter_by_type && m.db_type != filter_type) {
+				continue;
+			}
+			if (m.execution_time < min_t) {
+				min_t = m.execution_time;
+				min_c = 1;
+			} else if (m.execution_time == min_t) {
+				++min_c;
+			}
+			if (m.execution_time > max_t) {
+				max_t = m.execution_time;
+				max_c = 1;
+			} else if (m.execution_time == max_t) {
+				++max_c;
+			}
+		}
+
+		stats.min_time = min_t;
+		stats.max_time = max_t;
+		stats.min_count = min_c;
+		stats.max_count = max_c;
+		stats.min_max_dirty = false;
+	}
+
 	performance_summary performance_monitor::get_performance_summary() const
 	{
 		std::lock_guard<std::mutex> lock(metrics_mutex_);
 
+		const auto now = std::chrono::steady_clock::now();
 		performance_summary summary;
-		summary.measurement_start = std::chrono::steady_clock::now() - retention_period_;
-		summary.measurement_end = std::chrono::steady_clock::now();
+		summary.measurement_start = now - retention_period_;
+		summary.measurement_end = now;
 
-		if (query_history_.empty()) {
+		if (history_count_ == 0) {
 			return summary;
 		}
 
-		// Filter recent queries
-		auto recent_start = summary.measurement_start;
-		auto recent_queries = std::count_if(query_history_.begin(), query_history_.end(),
-			[recent_start](const query_metrics& m) {
-				return m.start_time >= recent_start;
-			});
+		auto* self = const_cast<performance_monitor*>(this);
+		self->prune_expired_locked(summary.measurement_start);
 
-		summary.total_queries = recent_queries;
-
-		// Calculate metrics from recent queries
-		std::chrono::microseconds total_time{0};
-		std::chrono::microseconds min_time{std::chrono::microseconds::max()};
-		std::chrono::microseconds max_time{0};
-		size_t successful = 0;
-
-		for (const auto& metrics : query_history_) {
-			if (metrics.start_time < recent_start) continue;
-
-			total_time += metrics.execution_time;
-			min_time = std::min(min_time, metrics.execution_time);
-			max_time = std::max(max_time, metrics.execution_time);
-
-			if (metrics.success) {
-				successful++;
-			} else {
-				summary.error_counts[metrics.error_message]++;
-			}
-		}
-
-		summary.successful_queries = successful;
-		summary.failed_queries = summary.total_queries - successful;
+		summary.total_queries = overall_stats_.total_queries;
+		summary.successful_queries = overall_stats_.successful_queries;
+		summary.failed_queries = overall_stats_.failed_queries;
+		summary.error_counts = overall_stats_.error_counts;
 
 		if (summary.total_queries > 0) {
-			summary.avg_query_time = total_time / summary.total_queries;
-			summary.min_query_time = min_time;
-			summary.max_query_time = max_time;
-			summary.error_rate = double(summary.failed_queries) / summary.total_queries;
+			refresh_min_max_locked(self->overall_stats_, database_types::none, false);
+			summary.avg_query_time = std::chrono::microseconds(
+				overall_stats_.total_time_us / static_cast<int64_t>(summary.total_queries));
+			summary.min_query_time = overall_stats_.min_time;
+			summary.max_query_time = overall_stats_.max_time;
+			summary.error_rate =
+				static_cast<double>(summary.failed_queries) / static_cast<double>(summary.total_queries);
 		}
 
 		// Calculate QPS
@@ -250,38 +458,30 @@ namespace kcenon::database::monitoring
 	{
 		std::lock_guard<std::mutex> lock(metrics_mutex_);
 
+		const auto now = std::chrono::steady_clock::now();
 		performance_summary summary;
-		summary.measurement_start = std::chrono::steady_clock::now() - retention_period_;
-		summary.measurement_end = std::chrono::steady_clock::now();
+		summary.measurement_start = now - retention_period_;
+		summary.measurement_end = now;
 
-		// Filter by database type and time
-		auto recent_start = summary.measurement_start;
-		auto db_queries = std::count_if(query_history_.begin(), query_history_.end(),
-			[recent_start, db_type](const query_metrics& m) {
-				return m.start_time >= recent_start && m.db_type == db_type;
-			});
+		auto* self = const_cast<performance_monitor*>(this);
+		self->prune_expired_locked(summary.measurement_start);
 
-		summary.total_queries = db_queries;
+		auto db_it = db_stats_.find(db_type);
+		if (db_it != db_stats_.end()) {
+			const auto& stats = db_it->second;
+			summary.total_queries = stats.total_queries;
+			summary.successful_queries = stats.successful_queries;
+			summary.failed_queries = stats.failed_queries;
 
-		// Calculate metrics for specific database type
-		std::chrono::microseconds total_time{0};
-		size_t successful = 0;
-
-		for (const auto& metrics : query_history_) {
-			if (metrics.start_time < recent_start || metrics.db_type != db_type) continue;
-
-			total_time += metrics.execution_time;
-			if (metrics.success) {
-				successful++;
+			if (summary.total_queries > 0) {
+				refresh_min_max_locked(self->db_stats_[db_type], db_type, true);
+				summary.avg_query_time = std::chrono::microseconds(
+					stats.total_time_us / static_cast<int64_t>(summary.total_queries));
+				summary.min_query_time = stats.min_time;
+				summary.max_query_time = stats.max_time;
+				summary.error_rate =
+					static_cast<double>(summary.failed_queries) / static_cast<double>(summary.total_queries);
 			}
-		}
-
-		summary.successful_queries = successful;
-		summary.failed_queries = summary.total_queries - successful;
-
-		if (summary.total_queries > 0) {
-			summary.avg_query_time = total_time / summary.total_queries;
-			summary.error_rate = double(summary.failed_queries) / summary.total_queries;
 		}
 
 		// Connection metrics for specific database
@@ -303,11 +503,17 @@ namespace kcenon::database::monitoring
 
 		auto cutoff = std::chrono::steady_clock::now() - window;
 		std::vector<query_metrics> recent;
+		if (history_count_ == 0) {
+			return recent;
+		}
 
-		std::copy_if(query_history_.begin(), query_history_.end(), std::back_inserter(recent),
-			[cutoff](const query_metrics& m) {
-				return m.start_time >= cutoff;
-			});
+		const size_t cap = query_history_.size();
+		for (size_t i = 0; i < history_count_; ++i) {
+			const auto& m = query_history_[(history_head_ + i) % cap];
+			if (m.start_time >= cutoff) {
+				recent.push_back(m);
+			}
+		}
 
 		return recent;
 	}
@@ -317,10 +523,17 @@ namespace kcenon::database::monitoring
 		std::lock_guard<std::mutex> lock(metrics_mutex_);
 
 		std::vector<query_metrics> slow_queries;
-		std::copy_if(query_history_.begin(), query_history_.end(), std::back_inserter(slow_queries),
-			[threshold](const query_metrics& m) {
-				return m.execution_time >= threshold;
-			});
+		if (history_count_ == 0) {
+			return slow_queries;
+		}
+
+		const size_t cap = query_history_.size();
+		for (size_t i = 0; i < history_count_; ++i) {
+			const auto& m = query_history_[(history_head_ + i) % cap];
+			if (m.execution_time >= threshold) {
+				slow_queries.push_back(m);
+			}
+		}
 
 		return slow_queries;
 	}
@@ -379,10 +592,15 @@ namespace kcenon::database::monitoring
 	{
 		std::lock_guard<std::mutex> lock(metrics_mutex_);
 		query_history_.clear();
+		history_head_ = 0;
+		history_count_ = 0;
+		history_is_sorted_ = true;
+		last_start_time_ = std::chrono::steady_clock::time_point{};
+		overall_stats_.reset();
+		db_stats_.clear();
 		connection_metrics_.clear();
 		alerts_.clear();
-		query_patterns_.clear();
-		query_avg_times_.clear();
+		query_pattern_stats_.clear();
 	}
 
 	void performance_monitor::cleanup_old_metrics()
@@ -390,14 +608,7 @@ namespace kcenon::database::monitoring
 		std::lock_guard<std::mutex> lock(metrics_mutex_);
 
 		auto cutoff = std::chrono::steady_clock::now() - retention_period_;
-
-		// Remove old query metrics
-		query_history_.erase(
-			std::remove_if(query_history_.begin(), query_history_.end(),
-				[cutoff](const query_metrics& m) {
-					return m.start_time < cutoff;
-				}),
-			query_history_.end());
+		prune_expired_locked(cutoff);
 
 		// Remove old alerts
 		alerts_.erase(
@@ -451,18 +662,32 @@ namespace kcenon::database::monitoring
 
 	void performance_monitor::check_thresholds()
 	{
-		auto summary = get_performance_summary();
+		bool high_error_rate = false;
+		bool high_latency = false;
+		double err_rate = 0.0;
+		int64_t avg_us = 0;
 
-		// Check error rate threshold
-		if (summary.error_rate > error_rate_threshold_) {
-			emit_alert(performance_alert::alert_type::high_error_rate,
-			          "High error rate: " + std::to_string(summary.error_rate * 100) + "%");
+		{
+			std::lock_guard<std::mutex> lock(metrics_mutex_);
+			if (overall_stats_.total_queries == 0) {
+				return;
+			}
+			err_rate = static_cast<double>(overall_stats_.failed_queries) /
+				static_cast<double>(overall_stats_.total_queries);
+			avg_us = overall_stats_.total_time_us /
+				static_cast<int64_t>(overall_stats_.total_queries);
+			high_error_rate = (err_rate > error_rate_threshold_);
+			high_latency = (std::chrono::microseconds(avg_us) > latency_threshold_);
 		}
 
-		// Check latency threshold
-		if (summary.avg_query_time > latency_threshold_) {
+		if (high_error_rate) {
+			emit_alert(performance_alert::alert_type::high_error_rate,
+			          "High error rate: " + std::to_string(err_rate * 100.0) + "%");
+		}
+
+		if (high_latency) {
 			emit_alert(performance_alert::alert_type::high_latency,
-			          "High average latency: " + std::to_string(summary.avg_query_time.count()) + "μs");
+			          "High average latency: " + std::to_string(avg_us) + "us");
 		}
 	}
 

@@ -3,7 +3,7 @@
 // See the LICENSE file in the project root for full license information.
 
 #include <kcenon/database/query/immutable_query_builder.h>
-#include <sstream>
+#include "core/numeric_utils.h"
 #include <algorithm>
 
 namespace kcenon::database
@@ -46,7 +46,7 @@ namespace kcenon::database
 	{
 	}
 
-	immutable_query_builder immutable_query_builder::select(std::vector<std::string> fields) const
+	immutable_query_builder immutable_query_builder::select(std::vector<std::string> fields) const &
 	{
 		return immutable_query_builder(
 			table_,
@@ -61,7 +61,13 @@ namespace kcenon::database
 		);
 	}
 
-	immutable_query_builder immutable_query_builder::where(const std::string& field, const std::string& op, const core::database_value& value) const
+	immutable_query_builder immutable_query_builder::select(std::vector<std::string> fields) &&
+	{
+		select_fields_ = std::move(fields);
+		return std::move(*this);
+	}
+
+	immutable_query_builder immutable_query_builder::where(const std::string& field, const std::string& op, const core::database_value& value) const &
 	{
 		auto new_conditions = conditions_;
 		new_conditions.emplace_back(field, op, value);
@@ -79,7 +85,13 @@ namespace kcenon::database
 		);
 	}
 
-	immutable_query_builder immutable_query_builder::where(const query_condition& condition) const
+	immutable_query_builder immutable_query_builder::where(const std::string& field, const std::string& op, const core::database_value& value) &&
+	{
+		conditions_.emplace_back(field, op, value);
+		return std::move(*this);
+	}
+
+	immutable_query_builder immutable_query_builder::where(const query_condition& condition) const &
 	{
 		auto new_conditions = conditions_;
 		new_conditions.push_back(condition);
@@ -97,7 +109,13 @@ namespace kcenon::database
 		);
 	}
 
-	immutable_query_builder immutable_query_builder::order_by(const std::string& field, sort_order order) const
+	immutable_query_builder immutable_query_builder::where(const query_condition& condition) &&
+	{
+		conditions_.push_back(condition);
+		return std::move(*this);
+	}
+
+	immutable_query_builder immutable_query_builder::order_by(const std::string& field, sort_order order) const &
 	{
 		auto new_order_by = order_by_;
 		new_order_by.emplace_back(field, order);
@@ -115,7 +133,13 @@ namespace kcenon::database
 		);
 	}
 
-	immutable_query_builder immutable_query_builder::limit(uint32_t count) const
+	immutable_query_builder immutable_query_builder::order_by(const std::string& field, sort_order order) &&
+	{
+		order_by_.emplace_back(field, order);
+		return std::move(*this);
+	}
+
+	immutable_query_builder immutable_query_builder::limit(uint32_t count) const &
 	{
 		return immutable_query_builder(
 			table_,
@@ -130,7 +154,13 @@ namespace kcenon::database
 		);
 	}
 
-	immutable_query_builder immutable_query_builder::offset(uint32_t count) const
+	immutable_query_builder immutable_query_builder::limit(uint32_t count) &&
+	{
+		limit_ = count;
+		return std::move(*this);
+	}
+
+	immutable_query_builder immutable_query_builder::offset(uint32_t count) const &
 	{
 		return immutable_query_builder(
 			table_,
@@ -145,7 +175,13 @@ namespace kcenon::database
 		);
 	}
 
-	immutable_query_builder immutable_query_builder::join(const std::string& table, const std::string& condition, join_type type) const
+	immutable_query_builder immutable_query_builder::offset(uint32_t count) &&
+	{
+		offset_ = count;
+		return std::move(*this);
+	}
+
+	immutable_query_builder immutable_query_builder::join(const std::string& table, const std::string& condition, join_type type) const &
 	{
 		auto new_joins = joins_;
 		new_joins.emplace_back(table, condition, type);
@@ -163,7 +199,13 @@ namespace kcenon::database
 		);
 	}
 
-	immutable_query_builder immutable_query_builder::group_by(std::vector<std::string> fields) const
+	immutable_query_builder immutable_query_builder::join(const std::string& table, const std::string& condition, join_type type) &&
+	{
+		joins_.emplace_back(table, condition, type);
+		return std::move(*this);
+	}
+
+	immutable_query_builder immutable_query_builder::group_by(std::vector<std::string> fields) const &
 	{
 		return immutable_query_builder(
 			table_,
@@ -178,7 +220,13 @@ namespace kcenon::database
 		);
 	}
 
-	immutable_query_builder immutable_query_builder::having(const std::string& condition) const
+	immutable_query_builder immutable_query_builder::group_by(std::vector<std::string> fields) &&
+	{
+		group_by_fields_ = std::move(fields);
+		return std::move(*this);
+	}
+
+	immutable_query_builder immutable_query_builder::having(const std::string& condition) const &
 	{
 		return immutable_query_builder(
 			table_,
@@ -193,6 +241,12 @@ namespace kcenon::database
 		);
 	}
 
+	immutable_query_builder immutable_query_builder::having(const std::string& condition) &&
+	{
+		having_clause_ = condition;
+		return std::move(*this);
+	}
+
 	std::string immutable_query_builder::build() const
 	{
 		return build_for_database(database_types::postgres);
@@ -200,141 +254,158 @@ namespace kcenon::database
 
 	std::string immutable_query_builder::build_for_database(database_types db_type) const
 	{
-		std::ostringstream query;
+		std::string query;
+		const std::size_t estimated_size =
+			64 + table_.size() + select_fields_.size() * 16 +
+			joins_.size() * 48 + conditions_.size() * 32 +
+			group_by_fields_.size() * 16 + order_by_.size() * 24 +
+			having_clause_.size();
+		query.reserve(estimated_size);
 
 		// SELECT clause
-		query << "SELECT ";
+		query.append("SELECT ", 7);
 		if (select_fields_.empty())
 		{
-			query << "*";
+			query.push_back('*');
 		}
 		else
 		{
 			for (size_t i = 0; i < select_fields_.size(); ++i)
 			{
 				if (i > 0)
-					query << ", ";
-				query << escape_identifier(select_fields_[i], db_type);
+					query.append(", ", 2);
+				append_escaped_identifier(query, select_fields_[i], db_type);
 			}
 		}
 
 		// FROM clause
-		query << " FROM " << escape_identifier(table_, db_type);
+		query.append(" FROM ", 6);
+		append_escaped_identifier(query, table_, db_type);
 
 		// JOIN clauses
 		for (const auto& [join_table, join_condition, join_type_val] : joins_)
 		{
-			query << " " << join_type_to_string(join_type_val) << " JOIN "
-				  << escape_identifier(join_table, db_type)
-				  << " ON " << join_condition;
+			query.push_back(' ');
+			query += join_type_to_string(join_type_val);
+			query.append(" JOIN ", 6);
+			append_escaped_identifier(query, join_table, db_type);
+			query.append(" ON ", 4);
+			query += join_condition;
 		}
 
 		// WHERE clause
 		if (!conditions_.empty())
 		{
-			query << " WHERE ";
+			query.append(" WHERE ", 7);
 			for (size_t i = 0; i < conditions_.size(); ++i)
 			{
 				if (i > 0)
-					query << " AND ";
-				query << conditions_[i].to_sql();
+					query.append(" AND ", 5);
+				conditions_[i].append_sql(query);
 			}
 		}
 
 		// GROUP BY clause
 		if (!group_by_fields_.empty())
 		{
-			query << " GROUP BY ";
+			query.append(" GROUP BY ", 10);
 			for (size_t i = 0; i < group_by_fields_.size(); ++i)
 			{
 				if (i > 0)
-					query << ", ";
-				query << escape_identifier(group_by_fields_[i], db_type);
+					query.append(", ", 2);
+				append_escaped_identifier(query, group_by_fields_[i], db_type);
 			}
 		}
 
 		// HAVING clause
 		if (!having_clause_.empty())
 		{
-			query << " HAVING " << having_clause_;
+			query.append(" HAVING ", 8);
+			query += having_clause_;
 		}
 
 		// ORDER BY clause
 		if (!order_by_.empty())
 		{
-			query << " ORDER BY ";
+			query.append(" ORDER BY ", 10);
 			for (size_t i = 0; i < order_by_.size(); ++i)
 			{
 				if (i > 0)
-					query << ", ";
-				query << escape_identifier(order_by_[i].first, db_type) << " "
-					  << (order_by_[i].second == sort_order::asc ? "ASC" : "DESC");
+					query.append(", ", 2);
+				append_escaped_identifier(query, order_by_[i].first, db_type);
+				query += (order_by_[i].second == sort_order::asc ? " ASC" : " DESC");
 			}
 		}
 
 		// LIMIT clause
 		if (limit_.has_value())
 		{
-			query << " LIMIT " << limit_.value();
+			query.append(" LIMIT ", 7);
+			detail::append_uint64(query, static_cast<uint64_t>(limit_.value()));
 		}
 
 		// OFFSET clause
 		if (offset_.has_value())
 		{
-			query << " OFFSET " << offset_.value();
+			query.append(" OFFSET ", 8);
+			detail::append_uint64(query, static_cast<uint64_t>(offset_.value()));
 		}
 
-		return query.str();
+		return query;
 	}
 
-	std::string immutable_query_builder::escape_identifier(const std::string& identifier, database_types db_type) const
+	void immutable_query_builder::append_escaped_identifier(std::string& out, const std::string& identifier, database_types db_type) const
 	{
 		switch (db_type)
 		{
 		case database_types::postgres:
-			return "\"" + identifier + "\"";
 		case database_types::sqlite:
-			return "\"" + identifier + "\"";
+			out.reserve(out.size() + identifier.size() + 2);
+			out.push_back('"');
+			out += identifier;
+			out.push_back('"');
+			break;
 		default:
-			return identifier;
+			out += identifier;
+			break;
 		}
 	}
 
-	std::string immutable_query_builder::format_value(const core::database_value& value, database_types db_type) const
+	std::string immutable_query_builder::escape_identifier(const std::string& identifier, database_types db_type) const
 	{
+		std::string out;
+		append_escaped_identifier(out, identifier, db_type);
+		return out;
+	}
+
+	std::string immutable_query_builder::format_value(const core::database_value& value, database_types /*db_type*/) const
+	{
+		std::string out;
 		if (std::holds_alternative<std::string>(value))
 		{
-			const auto& str = std::get<std::string>(value);
-			std::string escaped;
-			escaped.reserve(str.size() + 2);
-			escaped += "'";
-			for (char c : str)
-			{
-				if (c == '\'')
-					escaped += "''";
-				else
-					escaped += c;
-			}
-			escaped += "'";
-			return escaped;
+			detail::append_quoted_sql_string(out, std::get<std::string>(value));
 		}
 		else if (std::holds_alternative<int64_t>(value))
 		{
-			return std::to_string(std::get<int64_t>(value));
+			detail::append_int64(out, std::get<int64_t>(value));
 		}
 		else if (std::holds_alternative<double>(value))
 		{
-			return std::to_string(std::get<double>(value));
+			detail::append_double(out, std::get<double>(value));
 		}
 		else if (std::holds_alternative<bool>(value))
 		{
-			return std::get<bool>(value) ? "TRUE" : "FALSE";
+			out = std::get<bool>(value) ? "TRUE" : "FALSE";
 		}
 		else if (std::holds_alternative<std::nullptr_t>(value))
 		{
-			return "NULL";
+			out = "NULL";
 		}
-		return "NULL";
+		else
+		{
+			out = "NULL";
+		}
+		return out;
 	}
 
 	std::string immutable_query_builder::join_type_to_string(join_type type) const

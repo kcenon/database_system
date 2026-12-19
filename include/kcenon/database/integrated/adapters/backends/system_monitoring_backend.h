@@ -99,7 +99,7 @@ private:
 		const kcenon::monitoring::metrics_snapshot& snapshot);
 
 	/**
-	 * @brief Calculate derived metrics from collected data
+	 * @brief Calculate derived metrics lazily when dirty
 	 */
 	void calculate_derived_metrics();
 
@@ -115,6 +115,13 @@ private:
 	database_metrics current_metrics_;
 	std::vector<std::chrono::microseconds> recent_query_latencies_;
 	std::size_t max_latency_samples_;
+	std::size_t latency_head_{0};
+	std::size_t latency_count_{0};
+	std::int64_t latency_sum_us_{0};
+	std::size_t min_latency_count_{0};
+	std::size_t max_latency_count_{0};
+	bool min_max_dirty_{false};
+	bool percentiles_dirty_{false};
 
 	// Connection pool tracking
 	std::size_t active_connections_;

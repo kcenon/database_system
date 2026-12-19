@@ -51,6 +51,8 @@ namespace kcenon::database
 		std::string to_sql() const;
 		std::string to_mongodb() const;
 		std::string to_redis() const;
+		void append_sql(std::string& out) const;
+		void append_mongodb(std::string& out) const;
 
 		// Logical operators
 		query_condition operator&&(const query_condition& other) const;

@@ -3,7 +3,6 @@
 // See the LICENSE file in the project root for full license information.
 
 #include <kcenon/database/query_builder/join_builder.h>
-#include <sstream>
 
 namespace kcenon::database::query {
 
@@ -48,27 +47,31 @@ std::string join_builder::build(const value_formatter& formatter) const {
         return "";
     }
 
-    std::ostringstream oss;
+    std::string out;
+    out.reserve(joins_.size() * 48);
     for (size_t i = 0; i < joins_.size(); ++i) {
         const auto& join = joins_[i];
 
         if (i > 0) {
-            oss << " ";
+            out.push_back(' ');
         }
 
-        oss << join_type_to_string(join.type) << " JOIN ";
-        oss << formatter.escape_identifier(join.table);
+        out += join_type_to_string(join.type);
+        out.append(" JOIN ", 6);
+        out += formatter.escape_identifier(join.table);
 
         if (!join.alias.empty()) {
-            oss << " AS " << formatter.escape_identifier(join.alias);
+            out.append(" AS ", 4);
+            out += formatter.escape_identifier(join.alias);
         }
 
         if (join.type != join_type::cross && !join.condition.empty()) {
-            oss << " ON " << join.condition;
+            out.append(" ON ", 4);
+            out += join.condition;
         }
     }
 
-    return oss.str();
+    return out;
 }
 
 bool join_builder::empty() const {

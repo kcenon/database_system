@@ -141,7 +141,9 @@ private:
     int current_group_level_;
 
     std::string format_condition(const condition& cond, const value_formatter& formatter) const;
+    void append_condition(std::string& out, const condition& cond, const value_formatter& formatter) const;
     std::string logical_op_to_string(logical_op op) const;
+    const char* logical_op_str(logical_op op) const noexcept;
 };
 
 } // namespace kcenon::database::query

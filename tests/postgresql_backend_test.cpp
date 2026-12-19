@@ -168,6 +168,12 @@ TEST_F(PostgreSQLBackendTest, LastErrorBeforeInit)
     SUCCEED();
 }
 
+TEST_F(PostgreSQLBackendTest, ExecuteBatchFailsWithoutInit)
+{
+    auto result = backend_->execute_batch({"SELECT 1", "SELECT 2"});
+    EXPECT_FALSE(result.is_ok());
+}
+
 // =============================================================================
 // Real Connection Tests (conditional on USE_POSTGRESQL)
 // =============================================================================
@@ -265,6 +271,63 @@ TEST_F(PostgreSQLBackendTest, TransactionsOnPostgres)
         "SELECT * FROM pg_tx_test WHERE val = 'rolled_back'");
     ASSERT_TRUE(result.is_ok());
     EXPECT_TRUE(result.value().empty());
+}
+
+TEST_F(PostgreSQLBackendTest, PreparedStatementsInTransactionAndLRUEviction)
+{
+    connection_config config;
+    config.host = "localhost";
+    config.port = 5432;
+    config.database = "postgres";
+    config.username = "postgres";
+    config.password = "";
+
+    if (!backend_->initialize(config).is_ok()) {
+        GTEST_SKIP() << "Local PostgreSQL not available";
+    }
+
+    ASSERT_TRUE(backend_->execute_query(
+        "CREATE TEMP TABLE pg_prep_test (id INT PRIMARY KEY, label TEXT)").is_ok());
+
+    // Standalone prepared execute and select (nontransaction path)
+    ASSERT_TRUE(backend_->execute_prepared(
+        "INSERT INTO pg_prep_test (id, label) VALUES ($1, $2)",
+        {int64_t{1}, std::string("standalone")}).is_ok());
+
+    auto standalone_sel = backend_->select_prepared(
+        "SELECT label FROM pg_prep_test WHERE id = $1", {int64_t{1}});
+    ASSERT_TRUE(standalone_sel.is_ok());
+    ASSERT_EQ(standalone_sel.value().size(), 1u);
+
+    // Execute prepared and batch inside active transaction
+    ASSERT_TRUE(backend_->begin_transaction().is_ok());
+    ASSERT_TRUE(backend_->execute_prepared(
+        "INSERT INTO pg_prep_test (id, label) VALUES ($1, $2)",
+        {int64_t{2}, std::string("in_tx")}).is_ok());
+    auto in_tx_sel = backend_->select_prepared(
+        "SELECT label FROM pg_prep_test WHERE id = $1", {int64_t{2}});
+    ASSERT_TRUE(in_tx_sel.is_ok());
+    ASSERT_EQ(in_tx_sel.value().size(), 1u);
+
+    // Exceed 64-entry prepared statement cache inside txn to test deferred deallocation
+    for (int i = 0; i < 75; ++i) {
+        std::string sql = "SELECT $1::INT + " + std::to_string(i);
+        auto res = backend_->select_prepared(sql, {int64_t{1}});
+        ASSERT_TRUE(res.is_ok());
+    }
+    ASSERT_TRUE(backend_->commit_transaction().is_ok());
+
+    // Verify execute_batch runs outside and inside transactions cleanly
+    ASSERT_TRUE(backend_->execute_batch({
+        "INSERT INTO pg_prep_test (id, label) VALUES (3, 'b1')",
+        "INSERT INTO pg_prep_test (id, label) VALUES (4, 'b2')"
+    }).is_ok());
+
+    // Reinitialize must invalidate prepared cache cleanly
+    ASSERT_TRUE(backend_->shutdown().is_ok());
+    ASSERT_TRUE(backend_->initialize(config).is_ok());
+    auto after_reinit = backend_->select_prepared("SELECT $1::INT AS v", {int64_t{7}});
+    ASSERT_TRUE(after_reinit.is_ok());
 }
 
 #endif // USE_POSTGRESQL

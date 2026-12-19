@@ -12,10 +12,12 @@
 #include <kcenon/database/integrated/adapters/logger_adapter.h>
 #include <kcenon/database/integrated/adapters/monitoring_adapter.h>
 #include <kcenon/database/integrated/adapters/thread_adapter.h>
+#include <kcenon/database/core/connection_pool.h>
 #include <kcenon/database/core/database_backend.h>
 #include <kcenon/database/core/backend_registry.h>
 #include <kcenon/database/postgres_manager.h>
 
+#include <atomic>
 #include <mutex>
 #include <chrono>
 #include <algorithm>
@@ -71,18 +73,15 @@ static std::string backend_type_to_name(backend_type type) {
  * First tries hardcoded backends, then falls back to backend_registry
  * for dynamically registered backends (including test stubs).
  */
-static std::shared_ptr<core::database_backend> create_backend(backend_type type) {
+static std::unique_ptr<core::database_backend> create_backend(backend_type type) {
     switch (type) {
         case backend_type::postgres:
-            return std::make_shared<postgres_manager>();
+            return std::make_unique<postgres_manager>();
         default: {
             // Fall back to backend_registry for other types
             auto name = backend_type_to_name(type);
             if (!name.empty()) {
-                auto backend = core::backend_registry::instance().create(name);
-                if (backend) {
-                    return std::shared_ptr<core::database_backend>(std::move(backend));
-                }
+                return core::backend_registry::instance().create(name);
             }
             return nullptr;
         }
@@ -170,6 +169,33 @@ bool is_select_query(const std::string& query) {
     return keyword.substr(0, 6) == "select" || keyword.substr(0, 4) == "with";
 }
 
+kcenon::common::Result<core::database_result> execute_on_backend(
+    core::database_backend& backend,
+    const std::string& query,
+    const std::vector<query_param>& params) {
+
+    if (params.empty()) {
+        if (is_select_query(query)) {
+            return backend.select_query(query);
+        }
+        auto exec_res = backend.execute_query(query);
+        if (exec_res.is_err()) {
+            return kcenon::common::Result<core::database_result>(exec_res.error());
+        }
+        return kcenon::common::Result<core::database_result>(core::database_result{});
+    }
+
+    auto values = convert_params(params);
+    if (is_select_query(query)) {
+        return backend.select_prepared(query, values);
+    }
+    auto exec_res = backend.execute_prepared(query, values);
+    if (exec_res.is_err()) {
+        return kcenon::common::Result<core::database_result>(exec_res.error());
+    }
+    return kcenon::common::Result<core::database_result>(core::database_result{});
+}
+
 } // anonymous namespace
 
 // ============================================================================
@@ -178,57 +204,41 @@ bool is_select_query(const std::string& query) {
 
 class transaction_impl : public transaction {
 public:
-    explicit transaction_impl(std::shared_ptr<core::database_backend> backend)
-        : backend_(std::move(backend)), active_(false) {
+    explicit transaction_impl(core::pool::pooled_connection lease)
+        : lease_(std::move(lease)), active_(false) {
 
-        // Begin transaction
-        if (backend_) {
-            auto result = backend_->begin_transaction();
+        if (lease_.valid()) {
+            auto result = lease_->begin_transaction();
             if (result.is_ok()) {
                 active_ = true;
+            } else {
+                lease_.mark_broken();
+                lease_.release();
             }
         }
     }
 
     ~transaction_impl() override {
-        if (active_) {
-            // Auto-rollback if not committed
-            backend_->rollback_transaction();
+        if (active_ && lease_.valid()) {
+            auto result = lease_->rollback_transaction();
+            if (result.is_err()) {
+                lease_.mark_broken();
+            }
+            active_ = false;
         }
+        lease_.release();
     }
 
     kcenon::common::Result<query_result> execute(
         const std::string& query,
         const std::vector<query_param>& params) override {
 
-        if (!active_) {
+        if (!active_ || !lease_.valid()) {
             return make_error_result<query_result>("Transaction not active", static_cast<int>(error_code::invalid_state), "transaction");
         }
 
         auto start = std::chrono::steady_clock::now();
-
-        kcenon::common::Result<core::database_result> db_result = [&]() {
-            if (params.empty()) {
-                if (is_select_query(query)) {
-                    return backend_->select_query(query);
-                }
-                auto exec_res = backend_->execute_query(query);
-                if (exec_res.is_err()) {
-                    return kcenon::common::Result<core::database_result>(exec_res.error());
-                }
-                return kcenon::common::Result<core::database_result>(core::database_result{});
-            }
-            auto values = convert_params(params);
-            if (is_select_query(query)) {
-                return backend_->select_prepared(query, values);
-            }
-            auto exec_res = backend_->execute_prepared(query, values);
-            if (exec_res.is_err()) {
-                return kcenon::common::Result<core::database_result>(exec_res.error());
-            }
-            return kcenon::common::Result<core::database_result>(core::database_result{});
-        }();
-
+        auto db_result = execute_on_backend(*lease_, query, params);
         auto duration = std::chrono::duration_cast<std::chrono::microseconds>(
             std::chrono::steady_clock::now() - start);
 
@@ -247,30 +257,34 @@ public:
     }
 
     kcenon::common::VoidResult commit() override {
-        if (!active_) {
+        if (!active_ || !lease_.valid()) {
             return make_error("Transaction not active", static_cast<int>(error_code::invalid_state), "transaction");
         }
 
-        auto result = backend_->commit_transaction();
+        auto result = lease_->commit_transaction();
         if (result.is_err()) {
             return make_error("Commit failed: " + result.error().message, static_cast<int>(error_code::invalid_state), "transaction");
         }
 
         active_ = false;
+        lease_.release();
         return kcenon::common::ok();
     }
 
     kcenon::common::VoidResult rollback() override {
-        if (!active_) {
+        if (!active_ || !lease_.valid()) {
             return make_error("Transaction not active", static_cast<int>(error_code::invalid_state), "transaction");
         }
 
-        auto result = backend_->rollback_transaction();
+        auto result = lease_->rollback_transaction();
+        active_ = false;
         if (result.is_err()) {
+            lease_.mark_broken();
+            lease_.release();
             return make_error("Rollback failed: " + result.error().message, static_cast<int>(error_code::invalid_state), "transaction");
         }
 
-        active_ = false;
+        lease_.release();
         return kcenon::common::ok();
     }
 
@@ -279,7 +293,7 @@ public:
     }
 
 private:
-    std::shared_ptr<core::database_backend> backend_;
+    core::pool::pooled_connection lease_;
     bool active_;
 };
 
@@ -309,36 +323,94 @@ public:
     // Connection management
 
     kcenon::common::VoidResult connect(backend_type backend, const std::string& connection_string) {
-        std::lock_guard<std::mutex> lock(mutex_);
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
 
-        auto init_result = ensure_initialized();
-        if (!init_result.is_ok()) {
-            return init_result;
+            auto init_result = ensure_initialized();
+            if (!init_result.is_ok()) {
+                return init_result;
+            }
+
+            if (connected_) {
+                return make_error("Already connected", static_cast<int>(error_code::invalid_state), "unified_database_system");
+            }
         }
 
-        if (connected_) {
-            return make_error("Already connected", static_cast<int>(error_code::invalid_state), "unified_database_system");
-        }
-
-        backend_type_ = backend;
-        connection_string_ = connection_string;
-
-        // Create backend instance
-        backend_ = create_backend(backend);
-        if (!backend_) {
+        // Validate backend creation and connectivity before creating pool.
+        auto first = create_backend(backend);
+        if (!first) {
             return make_error("Unsupported backend type", static_cast<int>(error_code::invalid_argument), "unified_database_system");
         }
 
-        // Connect to database using connection_config
-        auto config = core::connection_config::from_string(connection_string);
-        auto result = backend_->initialize(config);
-        if (result.is_err()) {
-            return make_error("Connection failed: " + result.error().message, static_cast<int>(error_code::connection_failed), "unified_database_system");
+        auto parsed_config = core::connection_config::from_string(connection_string);
+        auto first_result = first->initialize(parsed_config);
+        if (first_result.is_err()) {
+            return make_error("Connection failed: " + first_result.error().message, static_cast<int>(error_code::connection_failed), "unified_database_system");
         }
 
-        connected_ = true;
+        core::pool::pool_config pool_cfg;
+        pool_cfg.max_size = config_.connection_pool.max_connections > 0
+            ? config_.connection_pool.max_connections
+            : 1;
+        pool_cfg.min_size = std::min(config_.connection_pool.min_connections, pool_cfg.max_size);
+        pool_cfg.acquire_timeout = std::chrono::duration_cast<std::chrono::milliseconds>(
+            config_.connection_pool.connection_timeout);
+        pool_cfg.validate_on_acquire = true;
 
-        // Log connection
+        // Private SQLite :memory: databases are per-connection; keep pool size 1
+        // so all queries/transactions share the same in-memory schema cleanly.
+        const bool is_private_memory_sqlite =
+            (backend == backend_type::sqlite) &&
+            (connection_string.empty() || connection_string == ":memory:");
+        if (is_private_memory_sqlite) {
+            pool_cfg.min_size = 1;
+            pool_cfg.max_size = 1;
+        }
+
+        struct seed_holder {
+            std::mutex seed_mutex;
+            std::unique_ptr<core::database_backend> initial_backend;
+        };
+        auto seed = std::make_shared<seed_holder>();
+        if (pool_cfg.min_size >= 1) {
+            seed->initial_backend = std::move(first);
+        } else {
+            first.reset();
+        }
+
+        auto factory = [backend, parsed_config, seed]() -> std::unique_ptr<core::database_backend> {
+            if (seed) {
+                std::lock_guard<std::mutex> g(seed->seed_mutex);
+                if (seed->initial_backend) {
+                    return std::move(seed->initial_backend);
+                }
+            }
+            auto instance = create_backend(backend);
+            if (!instance) {
+                return nullptr;
+            }
+            if (instance->initialize(parsed_config).is_err()) {
+                return nullptr;
+            }
+            return instance;
+        };
+
+        auto pool = core::pool::connection_pool::create(std::move(pool_cfg), std::move(factory));
+
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            if (connected_) {
+                lock.~lock_guard();
+                pool->shutdown();
+                return make_error("Already connected", static_cast<int>(error_code::invalid_state), "unified_database_system");
+            }
+            backend_type_ = backend;
+            connection_string_ = connection_string;
+            pool_ = std::move(pool);
+            connected_.store(true, std::memory_order_release);
+        }
+
+        // Log connection outside mutex_
         if (auto* logger = coordinator_->get_logger()) {
             logger->log_connection_event(
                 "connected",
@@ -350,25 +422,28 @@ public:
     }
 
     kcenon::common::VoidResult disconnect() {
-        std::lock_guard<std::mutex> lock(mutex_);
+        std::shared_ptr<core::pool::connection_pool> pool_to_shutdown;
+        std::string conn_str;
 
-        if (!connected_) {
-            return kcenon::common::ok();
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            if (!connected_.load(std::memory_order_acquire)) {
+                return kcenon::common::ok();
+            }
+            pool_to_shutdown = std::move(pool_);
+            conn_str = connection_string_;
+            connected_.store(false, std::memory_order_release);
         }
 
-        // Disconnect backend
-        if (backend_) {
-            backend_->shutdown();
-            backend_.reset();
+        if (pool_to_shutdown) {
+            pool_to_shutdown->shutdown();
         }
 
-        connected_ = false;
-
-        // Log disconnection
+        // Log disconnection outside mutex_
         if (auto* logger = coordinator_->get_logger()) {
             logger->log_connection_event(
                 "disconnected",
-                "Connection closed: " + connection_string_
+                "Connection closed: " + conn_str
             );
         }
 
@@ -376,8 +451,7 @@ public:
     }
 
     bool is_connected() const {
-        std::lock_guard<std::mutex> lock(mutex_);
-        return connected_;
+        return connected_.load(std::memory_order_acquire);
     }
 
     // Query execution (sync)
@@ -386,51 +460,49 @@ public:
         const std::string& query,
         const std::vector<query_param>& params) {
 
-        std::lock_guard<std::mutex> lock(mutex_);
-
-        if (!connected_) {
-            return make_error_result<query_result>("Not connected to database", static_cast<int>(error_code::invalid_state), "unified_database_system");
+        std::shared_ptr<core::pool::connection_pool> pool;
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            if (!connected_.load(std::memory_order_acquire) || !pool_) {
+                return make_error_result<query_result>("Not connected to database", static_cast<int>(error_code::invalid_state), "unified_database_system");
+            }
+            pool = pool_;
         }
 
-        // Record query start
+        auto lease_result = pool->acquire();
+        if (lease_result.is_err()) {
+            std::lock_guard<std::mutex> lock(mutex_);
+            update_metrics(std::chrono::microseconds{0}, false);
+            return lease_result.error();
+        }
+        auto lease = std::move(lease_result.value());
+
+        // Execute query without holding impl::mutex_
         auto start = std::chrono::steady_clock::now();
-
-        // Execute query — use prepared statements when params are provided
-        kcenon::common::Result<core::database_result> db_result = [&]() {
-            if (params.empty()) {
-                if (is_select_query(query)) {
-                    return backend_->select_query(query);
-                }
-                auto exec_res = backend_->execute_query(query);
-                if (exec_res.is_err()) {
-                    return kcenon::common::Result<core::database_result>(exec_res.error());
-                }
-                return kcenon::common::Result<core::database_result>(core::database_result{});
-            }
-            auto values = convert_params(params);
-            if (is_select_query(query)) {
-                return backend_->select_prepared(query, values);
-            }
-            auto exec_res = backend_->execute_prepared(query, values);
-            if (exec_res.is_err()) {
-                return kcenon::common::Result<core::database_result>(exec_res.error());
-            }
-            return kcenon::common::Result<core::database_result>(core::database_result{});
-        }();
-
-        // Calculate execution time
+        auto db_result = execute_on_backend(*lease, query, params);
         auto duration = std::chrono::duration_cast<std::chrono::microseconds>(
             std::chrono::steady_clock::now() - start);
 
+        // Return connection to pool before result conversion, logging, and monitoring
+        lease.release();
+
         if (db_result.is_err()) {
-            update_metrics(duration, false);
+            {
+                std::lock_guard<std::mutex> lock(mutex_);
+                update_metrics(duration, false);
+            }
+            if (auto* monitor = coordinator_->get_monitor()) {
+                monitor->record_query_execution(duration, false);
+            }
             return db_result.error();
         }
 
-        // Update metrics
-        update_metrics(duration, true);
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            update_metrics(duration, true);
+        }
 
-        // Log query
+        // Log query outside mutex_
         if (auto* logger = coordinator_->get_logger()) {
             logger->log(
                 config_.logger.min_log_level,
@@ -438,7 +510,7 @@ public:
             );
         }
 
-        // Record metrics
+        // Record metrics outside mutex_
         if (auto* monitor = coordinator_->get_monitor()) {
             monitor->record_query_execution(duration, true);
         }
@@ -497,15 +569,30 @@ public:
     // Transaction management
 
     kcenon::common::Result<std::unique_ptr<transaction>> begin_transaction() {
-        std::lock_guard<std::mutex> lock(mutex_);
-
-        if (!connected_) {
-            return make_error_result<std::unique_ptr<transaction>>("Not connected to database", static_cast<int>(error_code::invalid_state), "unified_database_system");
+        std::shared_ptr<core::pool::connection_pool> pool;
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            if (!connected_.load(std::memory_order_acquire) || !pool_) {
+                return make_error_result<std::unique_ptr<transaction>>("Not connected to database", static_cast<int>(error_code::invalid_state), "unified_database_system");
+            }
+            pool = pool_;
         }
 
-        ++metrics_.transactions_started;
+        auto lease_result = pool->acquire();
+        if (lease_result.is_err()) {
+            return lease_result.error();
+        }
 
-        auto tx_impl = std::make_unique<transaction_impl>(backend_);
+        auto tx_impl = std::make_unique<transaction_impl>(std::move(lease_result.value()));
+        if (!tx_impl->is_active()) {
+            return make_error_result<std::unique_ptr<transaction>>("Failed to begin transaction", static_cast<int>(error_code::invalid_state), "unified_database_system");
+        }
+
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            ++metrics_.transactions_started;
+        }
+
         std::unique_ptr<transaction> tx = std::move(tx_impl);
         return tx;
     }
@@ -522,16 +609,22 @@ public:
             auto result = tx->execute(query, {});
             if (!result.is_ok()) {
                 tx->rollback();
-                ++metrics_.transactions_rolled_back;
+                {
+                    std::lock_guard<std::mutex> lock(mutex_);
+                    ++metrics_.transactions_rolled_back;
+                }
                 return result.error();
             }
         }
 
         auto commit_result = tx->commit();
-        if (commit_result.is_ok()) {
-            ++metrics_.transactions_committed;
-        } else {
-            ++metrics_.transactions_rolled_back;
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            if (commit_result.is_ok()) {
+                ++metrics_.transactions_committed;
+            } else {
+                ++metrics_.transactions_rolled_back;
+            }
         }
 
         return commit_result;
@@ -540,16 +633,37 @@ public:
     // Monitoring
 
     database_metrics get_metrics() const {
-        std::lock_guard<std::mutex> lock(mutex_);
-        return metrics_;
+        database_metrics snapshot;
+        std::shared_ptr<core::pool::connection_pool> pool;
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            snapshot = metrics_;
+            pool = pool_;
+        }
+
+        if (pool) {
+            const auto pstats = pool->stats();
+            snapshot.pool_size = pstats.total_connections;
+            snapshot.active_connections = pstats.active_connections;
+            snapshot.idle_connections = pstats.idle_connections;
+            snapshot.wait_queue_size = pstats.waiters;
+        }
+
+        return snapshot;
     }
 
     health_check check_health() const {
-        std::lock_guard<std::mutex> lock(mutex_);
+        bool connected = false;
+        std::shared_ptr<core::pool::connection_pool> pool;
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            connected = connected_.load(std::memory_order_acquire);
+            pool = pool_;
+        }
 
         health_check health;
         health.last_check = std::chrono::steady_clock::now();
-        health.is_connected = connected_;
+        health.is_connected = connected;
 
         // Check coordinator health
         auto coord_health = coordinator_->check_health();
@@ -559,12 +673,19 @@ public:
             health.thread_pool_healthy = true;
         }
 
-        // Connection pooling not yet implemented on client side
-        health.connection_pool_healthy = true;
-        health.connection_pool_utilization = 0.0;
+        if (pool && !pool->is_shut_down()) {
+            const auto pstats = pool->stats();
+            health.connection_pool_healthy = true;
+            health.connection_pool_utilization = (pstats.total_connections > 0)
+                ? static_cast<double>(pstats.active_connections) / static_cast<double>(pstats.total_connections)
+                : 0.0;
+        } else {
+            health.connection_pool_healthy = !connected;
+            health.connection_pool_utilization = 0.0;
+        }
 
         // Determine overall health
-        if (!connected_) {
+        if (!connected) {
             health.status = health_status::failed;
             health.issues.push_back("Not connected to database");
         } else {
@@ -587,20 +708,29 @@ public:
     }
 
     backend_type get_backend_type() const {
+        std::lock_guard<std::mutex> lock(mutex_);
         return backend_type_;
     }
 
     unified_database_system::pool_stats get_pool_stats() const {
-        std::lock_guard<std::mutex> lock(mutex_);
+        std::shared_ptr<core::pool::connection_pool> pool;
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            if (!connected_.load(std::memory_order_acquire) || !pool_) {
+                return unified_database_system::pool_stats{};
+            }
+            pool = pool_;
+        }
 
-        // Connection pooling not yet implemented on client side
-        // Return empty stats for client-side
+        const auto pstats = pool->stats();
         unified_database_system::pool_stats stats;
-        stats.total_connections = connected_ ? 1 : 0;
-        stats.active_connections = connected_ ? 1 : 0;
-        stats.idle_connections = 0;
-        stats.wait_queue_size = 0;
-        stats.utilization_percent = connected_ ? 100.0 : 0.0;
+        stats.total_connections = pstats.total_connections;
+        stats.active_connections = pstats.active_connections;
+        stats.idle_connections = pstats.idle_connections;
+        stats.wait_queue_size = pstats.waiters;
+        stats.utilization_percent = (pstats.total_connections > 0)
+            ? (static_cast<double>(pstats.active_connections) / static_cast<double>(pstats.total_connections)) * 100.0
+            : 0.0;
 
         return stats;
     }
@@ -676,10 +806,10 @@ private:
 
     backend_type backend_type_;
     std::string connection_string_;
-    bool connected_;
+    std::atomic<bool> connected_;
     bool initialized_;
 
-    std::shared_ptr<core::database_backend> backend_; // shared_ptr for transaction support
+    std::shared_ptr<core::pool::connection_pool> pool_;
 
     database_metrics metrics_;
 

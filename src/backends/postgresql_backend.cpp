@@ -4,6 +4,7 @@
 
 #include <kcenon/database/backends/postgresql_backend.h>
 #include <kcenon/database/core/result.h>
+#include "backends/pg_result_utils.h"
 
 #ifdef USE_POSTGRESQL
 #include <pqxx/pqxx>
@@ -17,19 +18,38 @@
 #include <iostream>
 #include <cctype>
 #include <cstring>
+#include <list>
+#include <unordered_map>
 
 #include <kcenon/database/utils/backend_logger.h>
 
 namespace
 {
 const database::utils::backend_logger logger_("PostgreSQL");
+constexpr std::size_t kPgPreparedCacheCapacity = 64;
 
-// PostgreSQL type OIDs (from pg_type.h)
-constexpr unsigned int PG_INT4OID = 23;
-constexpr unsigned int PG_INT8OID = 20;
-constexpr unsigned int PG_FLOAT4OID = 700;
-constexpr unsigned int PG_FLOAT8OID = 701;
-constexpr unsigned int PG_BOOLOID = 16;
+#ifdef USE_POSTGRESQL
+void build_pqxx_params(
+	const std::vector<database::core::database_value>& params,
+	pqxx::params& pq_params)
+{
+	for (const auto& val : params) {
+		std::visit([&pq_params](const auto& v) {
+			using T = std::decay_t<decltype(v)>;
+			if constexpr (std::is_same_v<T, std::nullptr_t>) {
+				pq_params.append();
+			} else if constexpr (std::is_same_v<T, bool>) {
+				pq_params.append(v);
+			} else if constexpr (std::is_same_v<T, int64_t>) {
+				pq_params.append(v);
+			} else if constexpr (std::is_same_v<T, double>) {
+				pq_params.append(v);
+			} else if constexpr (std::is_same_v<T, std::string>) {
+				pq_params.append(v);
+			}
+		}, val);
+	}
+}
 
 // Case-insensitive check: does `query` begin with `keyword` (surrounded by
 // whitespace/EOS/semicolon)? Used to detect BEGIN / COMMIT / ROLLBACK /
@@ -57,12 +77,80 @@ bool query_starts_with(const std::string& query, const char* keyword) {
 	const char c = query[i + n];
 	return std::isspace(static_cast<unsigned char>(c)) || c == ';';
 }
+#elif defined(HAVE_LIBPQ)
+void build_libpq_params(
+	const std::vector<database::core::database_value>& params,
+	std::vector<std::string>& param_strings,
+	std::vector<const char*>& param_values)
+{
+	param_strings.reserve(params.size());
+	param_values.reserve(params.size());
+
+	for (const auto& val : params) {
+		std::visit([&param_strings, &param_values](const auto& v) {
+			using T = std::decay_t<decltype(v)>;
+			if constexpr (std::is_same_v<T, std::nullptr_t>) {
+				param_strings.emplace_back();
+				param_values.push_back(nullptr);
+			} else if constexpr (std::is_same_v<T, bool>) {
+				param_strings.emplace_back(v ? "t" : "f");
+				param_values.push_back(param_strings.back().c_str());
+			} else if constexpr (std::is_same_v<T, std::string>) {
+				param_strings.push_back(v);
+				param_values.push_back(param_strings.back().c_str());
+			} else if constexpr (std::is_same_v<T, int64_t>) {
+				std::string buf;
+				database::detail::append_int64(buf, v);
+				param_strings.push_back(std::move(buf));
+				param_values.push_back(param_strings.back().c_str());
+			} else if constexpr (std::is_same_v<T, double>) {
+				std::string buf;
+				database::detail::append_double(buf, v);
+				param_strings.push_back(std::move(buf));
+				param_values.push_back(param_strings.back().c_str());
+			}
+		}, val);
+	}
+}
+#endif
 }
 
 namespace kcenon::database
 {
 namespace backends
 {
+
+struct postgresql_backend::prepared_cache
+{
+	using entry_list = std::list<std::pair<std::string, std::string>>;
+
+	entry_list lru;
+	std::unordered_map<std::string, entry_list::iterator> map;
+	std::vector<std::string> pending_deallocations;
+	std::uint64_t next_stmt_id{0};
+
+	void clear() noexcept
+	{
+		map.clear();
+		lru.clear();
+		pending_deallocations.clear();
+		next_stmt_id = 0;
+	}
+
+	void evict(const std::string& query)
+	{
+		auto it = map.find(query);
+		if (it != map.end()) {
+			lru.erase(it->second);
+			map.erase(it);
+		}
+	}
+};
+
+void postgresql_backend::prepared_cache_deleter::operator()(prepared_cache* ptr) const noexcept
+{
+	delete ptr;
+}
 
 postgresql_backend::postgresql_backend()
 	: connection_(nullptr)
@@ -74,10 +162,95 @@ postgresql_backend::~postgresql_backend() noexcept
 	shutdown_before_derived_destruction();
 }
 
+void postgresql_backend::flush_pending_deallocations()
+{
+	if (!prepared_cache_ || prepared_cache_->pending_deallocations.empty() || connection_ == nullptr) {
+		return;
+	}
+
+#ifdef USE_POSTGRESQL
+	if (active_txn_ != nullptr) {
+		return;
+	}
+	auto* conn = static_cast<pqxx::connection*>(connection_);
+	for (const auto& name : prepared_cache_->pending_deallocations) {
+		try {
+			conn->unprepare(name.c_str());
+		} catch (...) {
+			// Statement may already be deallocated or connection closed; ignore.
+		}
+	}
+	prepared_cache_->pending_deallocations.clear();
+#elif defined(HAVE_LIBPQ)
+	if (in_transaction_) {
+		return;
+	}
+	auto* pg_conn = static_cast<PGconn*>(connection_);
+	for (const auto& name : prepared_cache_->pending_deallocations) {
+		const std::string sql = "DEALLOCATE \"" + name + "\"";
+		PGresult* res = PQexec(pg_conn, sql.c_str());
+		if (res != nullptr) {
+			PQclear(res);
+		}
+	}
+	prepared_cache_->pending_deallocations.clear();
+#endif
+}
+
+std::string postgresql_backend::prepare_or_get_statement(const std::string& query)
+{
+	if (!prepared_cache_) {
+		prepared_cache_.reset(new prepared_cache());
+	}
+
+	auto it = prepared_cache_->map.find(query);
+	if (it != prepared_cache_->map.end()) {
+		prepared_cache_->lru.splice(prepared_cache_->lru.begin(), prepared_cache_->lru, it->second);
+		return it->second->second;
+	}
+
+	if (prepared_cache_->lru.size() >= kPgPreparedCacheCapacity) {
+		auto last = std::prev(prepared_cache_->lru.end());
+		prepared_cache_->pending_deallocations.push_back(std::move(last->second));
+		prepared_cache_->map.erase(last->first);
+		prepared_cache_->lru.erase(last);
+		flush_pending_deallocations();
+	}
+
+	std::string stmt_name = "db_ps_";
+	detail::append_uint64(stmt_name, ++prepared_cache_->next_stmt_id);
+
+#ifdef USE_POSTGRESQL
+	auto* conn = static_cast<pqxx::connection*>(connection_);
+	conn->prepare(stmt_name.c_str(), query.c_str());
+#elif defined(HAVE_LIBPQ)
+	auto* pg_conn = static_cast<PGconn*>(connection_);
+	PGresult* prep = PQprepare(pg_conn, stmt_name.c_str(), query.c_str(), 0, nullptr);
+	if (prep == nullptr || PQresultStatus(prep) != PGRES_COMMAND_OK) {
+		last_error_ = prep != nullptr ? PQerrorMessage(pg_conn) : "PostgreSQL prepare failed";
+		if (prep != nullptr) {
+			PQclear(prep);
+		}
+		return {};
+	}
+	PQclear(prep);
+#endif
+
+	prepared_cache_->lru.emplace_front(query, stmt_name);
+	prepared_cache_->map.emplace(prepared_cache_->lru.front().first, prepared_cache_->lru.begin());
+	return stmt_name;
+}
+
 kcenon::common::VoidResult postgresql_backend::do_initialize(const core::connection_config& config)
 {
 	connection_config_ = config;
 	std::string conn_str = build_connection_string(config);
+
+	if (prepared_cache_) {
+		prepared_cache_->clear();
+	} else {
+		prepared_cache_.reset(new prepared_cache());
+	}
 
 #ifdef USE_POSTGRESQL
 	try {
@@ -131,6 +304,10 @@ kcenon::common::VoidResult postgresql_backend::do_shutdown()
 	// Rollback any active transaction before disconnecting
 	if (in_transaction_) {
 		rollback_transaction();
+	}
+
+	if (prepared_cache_) {
+		prepared_cache_->clear();
 	}
 
 #ifdef USE_POSTGRESQL
@@ -188,9 +365,14 @@ unsigned int postgresql_backend::execute_modification_query(const std::string& q
 	if (!connection_) return 0;
 	try {
 		pqxx::connection* conn = static_cast<pqxx::connection*>(connection_);
-		pqxx::work txn(*conn);
-		pqxx::result result = txn.exec(query_string);
-		txn.commit();
+		pqxx::result result;
+		if (active_txn_ != nullptr) {
+			result = static_cast<pqxx::work*>(active_txn_)->exec(query_string);
+		} else {
+			pqxx::nontransaction ntx(*conn);
+			result = ntx.exec(query_string);
+		}
+		last_error_.clear();
 		return static_cast<unsigned int>(result.affected_rows());
 	} catch (const std::exception& e) {
 		last_error_ = std::string("Modification query error: ") + e.what();
@@ -208,9 +390,15 @@ unsigned int postgresql_backend::execute_modification_query(const std::string& q
 		const char* affected_rows = PQcmdTuples(result);
 		unsigned int count = 0;
 		if (affected_rows && *affected_rows) {
-			count = static_cast<unsigned int>(std::stoul(affected_rows));
+			uint64_t parsed = 0;
+			if (detail::fast_parse_uint64(affected_rows, parsed)) {
+				count = static_cast<unsigned int>(parsed);
+			} else {
+				count = static_cast<unsigned int>(std::stoul(affected_rows));
+			}
 		}
 		PQclear(result);
+		last_error_.clear();
 		return count;
 	} catch (const std::exception& e) {
 		last_error_ = std::string("Modification query error: ") + e.what();
@@ -218,6 +406,7 @@ unsigned int postgresql_backend::execute_modification_query(const std::string& q
 	}
 #else
 	logger_.warning("PostgreSQL support not compiled. Modification query: " + query_string.substr(0, 20) + "...");
+	last_error_.clear();
 	return 1; // Mock: return 1 affected row
 #endif
 	return 0;
@@ -249,33 +438,15 @@ kcenon::common::Result<core::database_result> postgresql_backend::select_query(c
 	}
 	try {
 		pqxx::connection* conn = static_cast<pqxx::connection*>(connection_);
-		pqxx::work txn(*conn);
-		pqxx::result pqxx_result = txn.exec(query_string);
-		txn.commit();
-
-		for (const auto& row : pqxx_result) {
-			core::database_row db_row;
-			for (size_t i = 0; i < row.size(); ++i) {
-				std::string column_name = pqxx_result.column_name(i);
-				if (row[i].is_null()) {
-					db_row[column_name] = nullptr;
-				} else {
-					// Try to convert to appropriate type
-					if (row[i].type() == PG_INT8OID ||
-						row[i].type() == PG_INT4OID) {
-						db_row[column_name] = row[i].as<int64_t>();
-					} else if (row[i].type() == PG_FLOAT8OID ||
-							   row[i].type() == PG_FLOAT4OID) {
-						db_row[column_name] = row[i].as<double>();
-					} else if (row[i].type() == PG_BOOLOID) {
-						db_row[column_name] = row[i].as<bool>();
-					} else {
-						db_row[column_name] = row[i].as<std::string>();
-					}
-				}
-			}
-			result.push_back(std::move(db_row));
+		pqxx::result pqxx_result;
+		if (active_txn_ != nullptr) {
+			pqxx_result = static_cast<pqxx::work*>(active_txn_)->exec(query_string);
+		} else {
+			pqxx::nontransaction ntx(*conn);
+			pqxx_result = ntx.exec(query_string);
 		}
+
+		detail::materialize_pqxx_result(pqxx_result, result);
 	} catch (const std::exception& e) {
 		last_error_ = std::string("Select query error: ") + e.what();
 		logger_.error("select_query", last_error_);
@@ -306,33 +477,7 @@ kcenon::common::Result<core::database_result> postgresql_backend::select_query(c
 			};
 		}
 
-		int rows = PQntuples(pg_result);
-		int cols = PQnfields(pg_result);
-
-		for (int row = 0; row < rows; ++row) {
-			core::database_row db_row;
-			for (int col = 0; col < cols; ++col) {
-				std::string column_name = PQfname(pg_result, col);
-				if (PQgetisnull(pg_result, row, col)) {
-					db_row[column_name] = nullptr;
-				} else {
-					const char* value = PQgetvalue(pg_result, row, col);
-					Oid type = PQftype(pg_result, col);
-
-					// Convert based on PostgreSQL type
-					if (type == 20 || type == 21 || type == 23) { // int8, int2, int4
-						db_row[column_name] = static_cast<int64_t>(std::stoll(value));
-					} else if (type == 700 || type == 701) { // float4, float8
-						db_row[column_name] = std::stod(value);
-					} else if (type == 16) { // bool
-						db_row[column_name] = (*value == 't' || *value == '1');
-					} else {
-						db_row[column_name] = std::string(value);
-					}
-				}
-			}
-			result.push_back(std::move(db_row));
-		}
+		detail::materialize_libpq_result(pg_result, result);
 		PQclear(pg_result);
 	} catch (const std::exception& e) {
 		last_error_ = std::string("Select query error: ") + e.what();
@@ -398,12 +543,14 @@ kcenon::common::VoidResult postgresql_backend::execute_query(const std::string& 
 				delete txn;
 				active_txn_ = nullptr;
 				in_transaction_ = false;
+				flush_pending_deallocations();
 			} else if (query_starts_with(query_string, "ROLLBACK") &&
 			           !query_starts_with(query_string, "ROLLBACK TO")) {
 				txn->abort();
 				delete txn;
 				active_txn_ = nullptr;
 				in_transaction_ = false;
+				flush_pending_deallocations();
 			} else {
 				// SAVEPOINT, RELEASE SAVEPOINT, ROLLBACK TO SAVEPOINT,
 				// and all DML execute within the active txn.
@@ -417,10 +564,9 @@ kcenon::common::VoidResult postgresql_backend::execute_query(const std::string& 
 				active_txn_ = new pqxx::work{*conn};
 				in_transaction_ = true;
 			} else {
-				// Transient auto-transaction (previous behavior).
-				pqxx::work txn{*conn};
-				txn.exec(query_string);
-				txn.commit();
+				// Standalone auto-commit query: use nontransaction (1 RTT).
+				pqxx::nontransaction ntx{*conn};
+				ntx.exec(query_string);
 			}
 		}
 
@@ -520,52 +666,36 @@ kcenon::common::Result<core::database_result> postgresql_backend::select_prepare
 	}
 	try {
 		pqxx::connection* conn = static_cast<pqxx::connection*>(connection_);
-		pqxx::work txn(*conn);
+		if (active_txn_ == nullptr) {
+			flush_pending_deallocations();
+		}
 
-		// Build pqxx::params from database_value vector
+		const std::string stmt_name = prepare_or_get_statement(query);
+
 		pqxx::params pq_params;
-		for (const auto& val : params) {
-			std::visit([&pq_params](const auto& v) {
-				using T = std::decay_t<decltype(v)>;
-				if constexpr (std::is_same_v<T, std::nullptr_t>) {
-					pq_params.append();
-				} else if constexpr (std::is_same_v<T, bool>) {
-					pq_params.append(v);
-				} else if constexpr (std::is_same_v<T, int64_t>) {
-					pq_params.append(v);
-				} else if constexpr (std::is_same_v<T, double>) {
-					pq_params.append(v);
-				} else if constexpr (std::is_same_v<T, std::string>) {
-					pq_params.append(v);
-				}
-			}, val);
+		build_pqxx_params(params, pq_params);
+
+		pqxx::result pqxx_result;
+		if (active_txn_ != nullptr) {
+			pqxx_result = static_cast<pqxx::work*>(active_txn_)->exec_prepared(
+				stmt_name.c_str(), pq_params);
+		} else {
+			pqxx::nontransaction ntx(*conn);
+			pqxx_result = ntx.exec_prepared(stmt_name.c_str(), pq_params);
 		}
 
-		pqxx::result pqxx_result = txn.exec_params(query, pq_params);
-		txn.commit();
-
-		for (const auto& row : pqxx_result) {
-			core::database_row db_row;
-			for (size_t i = 0; i < row.size(); ++i) {
-				std::string column_name = pqxx_result.column_name(i);
-				if (row[i].is_null()) {
-					db_row[column_name] = nullptr;
-				} else {
-					if (row[i].type() == PG_INT8OID ||
-						row[i].type() == PG_INT4OID) {
-						db_row[column_name] = row[i].as<int64_t>();
-					} else if (row[i].type() == PG_FLOAT8OID ||
-							   row[i].type() == PG_FLOAT4OID) {
-						db_row[column_name] = row[i].as<double>();
-					} else if (row[i].type() == PG_BOOLOID) {
-						db_row[column_name] = row[i].as<bool>();
-					} else {
-						db_row[column_name] = row[i].as<std::string>();
-					}
-				}
-			}
-			result.push_back(std::move(db_row));
+		detail::materialize_pqxx_result(pqxx_result, result);
+	} catch (const pqxx::sql_error& e) {
+		if (prepared_cache_ && e.sqlstate() == "26000") {
+			prepared_cache_->evict(query);
 		}
+		last_error_ = std::string("Select prepared error: ") + e.what();
+		logger_.error("select_prepared", last_error_);
+		return kcenon::common::error_info{
+			static_cast<int>(database::error_code::query_failed),
+			last_error_,
+			"postgresql_backend"
+		};
 	} catch (const std::exception& e) {
 		last_error_ = std::string("Select prepared error: ") + e.what();
 		logger_.error("select_prepared", last_error_);
@@ -585,45 +715,12 @@ kcenon::common::Result<core::database_result> postgresql_backend::select_prepare
 		};
 	}
 	try {
-		// Convert params to C string array for PQexecParams
-		std::vector<std::string> param_strings;
-		std::vector<const char*> param_values;
-		param_strings.reserve(params.size());
-		param_values.reserve(params.size());
-
-		for (const auto& val : params) {
-			std::visit([&param_strings, &param_values](const auto& v) {
-				using T = std::decay_t<decltype(v)>;
-				if constexpr (std::is_same_v<T, std::nullptr_t>) {
-					param_strings.emplace_back();
-					param_values.push_back(nullptr);
-				} else if constexpr (std::is_same_v<T, bool>) {
-					param_strings.push_back(v ? "t" : "f");
-					param_values.push_back(param_strings.back().c_str());
-				} else if constexpr (std::is_same_v<T, std::string>) {
-					param_strings.push_back(v);
-					param_values.push_back(param_strings.back().c_str());
-				} else {
-					param_strings.push_back(std::to_string(v));
-					param_values.push_back(param_strings.back().c_str());
-				}
-			}, val);
+		if (!in_transaction_) {
+			flush_pending_deallocations();
 		}
-
-		PGresult* pg_result = PQexecParams(
-			static_cast<PGconn*>(connection_),
-			query.c_str(),
-			static_cast<int>(params.size()),
-			nullptr,  // let server infer types
-			param_values.data(),
-			nullptr,  // text format lengths
-			nullptr,  // text format
-			0         // text result format
-		);
-
-		if (PQresultStatus(pg_result) != PGRES_TUPLES_OK) {
-			last_error_ = PQerrorMessage(static_cast<PGconn*>(connection_));
-			PQclear(pg_result);
+		const std::string stmt_name = prepare_or_get_statement(query);
+		if (stmt_name.empty()) {
+			logger_.error("select_prepared", last_error_);
 			return kcenon::common::error_info{
 				static_cast<int>(database::error_code::query_failed),
 				last_error_,
@@ -631,32 +728,39 @@ kcenon::common::Result<core::database_result> postgresql_backend::select_prepare
 			};
 		}
 
-		int rows = PQntuples(pg_result);
-		int cols = PQnfields(pg_result);
+		std::vector<std::string> param_strings;
+		std::vector<const char*> param_values;
+		build_libpq_params(params, param_strings, param_values);
 
-		for (int row = 0; row < rows; ++row) {
-			core::database_row db_row;
-			for (int col = 0; col < cols; ++col) {
-				std::string column_name = PQfname(pg_result, col);
-				if (PQgetisnull(pg_result, row, col)) {
-					db_row[column_name] = nullptr;
-				} else {
-					const char* value = PQgetvalue(pg_result, row, col);
-					Oid type = PQftype(pg_result, col);
+		PGresult* pg_result = PQexecPrepared(
+			static_cast<PGconn*>(connection_),
+			stmt_name.c_str(),
+			static_cast<int>(params.size()),
+			param_values.data(),
+			nullptr,
+			nullptr,
+			0
+		);
 
-					if (type == 20 || type == 21 || type == 23) {
-						db_row[column_name] = static_cast<int64_t>(std::stoll(value));
-					} else if (type == 700 || type == 701) {
-						db_row[column_name] = std::stod(value);
-					} else if (type == 16) {
-						db_row[column_name] = (*value == 't' || *value == '1');
-					} else {
-						db_row[column_name] = std::string(value);
-					}
+		if (pg_result == nullptr || PQresultStatus(pg_result) != PGRES_TUPLES_OK) {
+			if (pg_result != nullptr) {
+				const char* sqlstate = PQresultErrorField(pg_result, PG_DIAG_SQLSTATE);
+				if (prepared_cache_ && sqlstate != nullptr && std::strcmp(sqlstate, "26000") == 0) {
+					prepared_cache_->evict(query);
 				}
+				last_error_ = PQerrorMessage(static_cast<PGconn*>(connection_));
+				PQclear(pg_result);
+			} else {
+				last_error_ = PQerrorMessage(static_cast<PGconn*>(connection_));
 			}
-			result.push_back(std::move(db_row));
+			return kcenon::common::error_info{
+				static_cast<int>(database::error_code::query_failed),
+				last_error_,
+				"postgresql_backend"
+			};
 		}
+
+		detail::materialize_libpq_result(pg_result, result);
 		PQclear(pg_result);
 	} catch (const std::exception& e) {
 		last_error_ = std::string("Select prepared error: ") + e.what();
@@ -702,30 +806,35 @@ kcenon::common::VoidResult postgresql_backend::execute_prepared(
 		}
 
 		pqxx::connection* conn = static_cast<pqxx::connection*>(connection_);
-		pqxx::work txn(*conn);
-
-		pqxx::params pq_params;
-		for (const auto& val : params) {
-			std::visit([&pq_params](const auto& v) {
-				using T = std::decay_t<decltype(v)>;
-				if constexpr (std::is_same_v<T, std::nullptr_t>) {
-					pq_params.append();
-				} else if constexpr (std::is_same_v<T, bool>) {
-					pq_params.append(v);
-				} else if constexpr (std::is_same_v<T, int64_t>) {
-					pq_params.append(v);
-				} else if constexpr (std::is_same_v<T, double>) {
-					pq_params.append(v);
-				} else if constexpr (std::is_same_v<T, std::string>) {
-					pq_params.append(v);
-				}
-			}, val);
+		if (active_txn_ == nullptr) {
+			flush_pending_deallocations();
 		}
 
-		txn.exec_params(query, pq_params);
-		txn.commit();
+		const std::string stmt_name = prepare_or_get_statement(query);
+
+		pqxx::params pq_params;
+		build_pqxx_params(params, pq_params);
+
+		if (active_txn_ != nullptr) {
+			static_cast<pqxx::work*>(active_txn_)->exec_prepared(
+				stmt_name.c_str(), pq_params);
+		} else {
+			pqxx::nontransaction ntx(*conn);
+			ntx.exec_prepared(stmt_name.c_str(), pq_params);
+		}
 		last_error_.clear();
 		return kcenon::common::ok();
+	} catch (const pqxx::sql_error& e) {
+		if (prepared_cache_ && e.sqlstate() == "26000") {
+			prepared_cache_->evict(query);
+		}
+		last_error_ = std::string("Execute prepared error: ") + e.what();
+		logger_.error("execute_prepared", last_error_);
+		return kcenon::common::error_info{
+			static_cast<int>(database::error_code::query_failed),
+			last_error_,
+			"postgresql_backend"
+		};
 	} catch (const std::exception& e) {
 		last_error_ = std::string("Execute prepared error: ") + e.what();
 		logger_.error("execute_prepared", last_error_);
@@ -746,35 +855,27 @@ kcenon::common::VoidResult postgresql_backend::execute_prepared(
 		};
 	}
 
-	std::vector<std::string> param_strings;
-	std::vector<const char*> param_values;
-	param_strings.reserve(params.size());
-	param_values.reserve(params.size());
-
-	for (const auto& val : params) {
-		std::visit([&param_strings, &param_values](const auto& v) {
-			using T = std::decay_t<decltype(v)>;
-			if constexpr (std::is_same_v<T, std::nullptr_t>) {
-				param_strings.emplace_back();
-				param_values.push_back(nullptr);
-			} else if constexpr (std::is_same_v<T, bool>) {
-				param_strings.push_back(v ? "t" : "f");
-				param_values.push_back(param_strings.back().c_str());
-			} else if constexpr (std::is_same_v<T, std::string>) {
-				param_strings.push_back(v);
-				param_values.push_back(param_strings.back().c_str());
-			} else {
-				param_strings.push_back(std::to_string(v));
-				param_values.push_back(param_strings.back().c_str());
-			}
-		}, val);
+	if (!in_transaction_) {
+		flush_pending_deallocations();
+	}
+	const std::string stmt_name = prepare_or_get_statement(query);
+	if (stmt_name.empty()) {
+		logger_.error("execute_prepared", last_error_);
+		return kcenon::common::error_info{
+			static_cast<int>(database::error_code::query_failed),
+			last_error_,
+			"postgresql_backend"
+		};
 	}
 
-	PGresult* pg_result = PQexecParams(
+	std::vector<std::string> param_strings;
+	std::vector<const char*> param_values;
+	build_libpq_params(params, param_strings, param_values);
+
+	PGresult* pg_result = PQexecPrepared(
 		static_cast<PGconn*>(connection_),
-		query.c_str(),
+		stmt_name.c_str(),
 		static_cast<int>(params.size()),
-		nullptr,
 		param_values.data(),
 		nullptr,
 		nullptr,
@@ -795,6 +896,10 @@ kcenon::common::VoidResult postgresql_backend::execute_prepared(
 	bool success = (status == PGRES_COMMAND_OK) || (status == PGRES_TUPLES_OK);
 
 	if (!success) {
+		const char* sqlstate = PQresultErrorField(pg_result, PG_DIAG_SQLSTATE);
+		if (prepared_cache_ && sqlstate != nullptr && std::strcmp(sqlstate, "26000") == 0) {
+			prepared_cache_->evict(query);
+		}
 		last_error_ = PQerrorMessage(static_cast<PGconn*>(connection_));
 		logger_.error("execute_prepared", last_error_);
 		PQclear(pg_result);
@@ -869,6 +974,7 @@ kcenon::common::VoidResult postgresql_backend::commit_transaction()
 	}
 
 	in_transaction_ = false;
+	flush_pending_deallocations();
 	last_error_.clear();
 	return kcenon::common::ok();
 }
@@ -891,6 +997,7 @@ kcenon::common::VoidResult postgresql_backend::rollback_transaction()
 
 	auto result = execute_query("ROLLBACK");
 	in_transaction_ = false; // Force state reset even on error
+	flush_pending_deallocations();
 
 	if (result.is_err()) {
 		return result;

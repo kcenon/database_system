@@ -517,4 +517,35 @@ TEST_F(SQLQueryBuilderTest, SwitchDatabase)
     EXPECT_TRUE(query.find("[users]") != std::string::npos);  // SQLite syntax
 }
 
+TEST_F(SQLQueryBuilderTest, NullConditionRendersNullAcrossDialects)
+{
+    query_condition is_null("deleted_at", "IS", nullptr);
+    EXPECT_EQ(is_null.to_sql(), "deleted_at IS NULL");
+    EXPECT_EQ(is_null.to_mongodb(), "{ \"deleted_at\": { \"$eq\": null } }");
+
+    auto sql = builder_->select({"id"})
+                       .from("users")
+                       .where(query_condition("deleted_at", "IS", nullptr))
+                       .build();
+    EXPECT_NE(sql.find("deleted_at IS NULL"), std::string::npos);
+}
+
+TEST_F(SQLQueryBuilderTest, UpdateMultipleSetWithoutTemporaryMap)
+{
+    auto sql = builder_->update("users")
+                       .set("name", core::database_value{std::string("O'Reilly")})
+                       .set("age", core::database_value{int64_t{42}})
+                       .set("ratio", core::database_value{3.5})
+                       .set("deleted_at", core::database_value{nullptr})
+                       .where("id", "=", core::database_value{int64_t{7}})
+                       .build();
+
+    EXPECT_NE(sql.find("UPDATE \"users\" SET "), std::string::npos);
+    EXPECT_NE(sql.find("\"name\" = 'O''Reilly'"), std::string::npos);
+    EXPECT_NE(sql.find("\"age\" = 42"), std::string::npos);
+    EXPECT_NE(sql.find("\"ratio\" = 3.5"), std::string::npos);
+    EXPECT_NE(sql.find("\"deleted_at\" = NULL"), std::string::npos);
+    EXPECT_NE(sql.find("WHERE id = 7"), std::string::npos);
+}
+
 } // namespace kcenon::database::tests

@@ -4,8 +4,8 @@
 
 #include <kcenon/database/query_dialect.h>
 #include <kcenon/database/query_builder.h>
+#include "core/numeric_utils.h"
 
-#include <sstream>
 #include <stdexcept>
 
 namespace kcenon::database
@@ -73,9 +73,15 @@ namespace kcenon::database
 
 		void sql_dialect::add_join(const std::string& table, const std::string& condition, join_type type)
 		{
-			std::ostringstream oss;
-			oss << join_type_to_string(type) << " JOIN " << table << " ON " << condition;
-			joins_.push_back(oss.str());
+			const std::string join_str = join_type_to_string(type);
+			std::string out;
+			out.reserve(join_str.size() + 6 + table.size() + 4 + condition.size());
+			out += join_str;
+			out += " JOIN ";
+			out += table;
+			out += " ON ";
+			out += condition;
+			joins_.push_back(std::move(out));
 		}
 
 		void sql_dialect::set_group_by(const std::vector<std::string>& columns)
@@ -90,9 +96,11 @@ namespace kcenon::database
 
 		void sql_dialect::add_order_by(const std::string& column, sort_order order)
 		{
-			std::ostringstream oss;
-			oss << column << " " << (order == sort_order::asc ? "ASC" : "DESC");
-			order_by_clauses_.push_back(oss.str());
+			std::string out;
+			out.reserve(column.size() + 5);
+			out += column;
+			out += (order == sort_order::asc ? " ASC" : " DESC");
+			order_by_clauses_.push_back(std::move(out));
 		}
 
 		void sql_dialect::set_limit(size_t count)
@@ -134,6 +142,11 @@ namespace kcenon::database
 			}
 		}
 
+		void sql_dialect::set_update_value(const std::string& field, const core::database_value& value)
+		{
+			set_data_.insert_or_assign(field, value);
+		}
+
 		void sql_dialect::set_delete_table(const std::string& table)
 		{
 			type_ = query_type::delete_query;
@@ -152,80 +165,91 @@ namespace kcenon::database
 
 		std::string sql_dialect::build() const
 		{
-			std::ostringstream oss;
+			std::string sql;
+			const std::size_t estimated_size =
+				64 + select_columns_.size() * 16 + where_conditions_.size() * 32 +
+				joins_.size() * 48 + set_data_.size() * 32 + insert_rows_.size() * 48;
+			sql.reserve(estimated_size);
 
 			switch (type_) {
 				case query_type::select:
-					oss << "SELECT ";
+					sql += "SELECT ";
 					if (select_columns_.empty()) {
-						oss << "*";
+						sql.push_back('*');
 					} else {
 						for (size_t i = 0; i < select_columns_.size(); ++i) {
-							if (i > 0) oss << ", ";
-							oss << escape_identifier(select_columns_[i]);
+							if (i > 0) sql.append(", ", 2);
+							append_identifier(sql, select_columns_[i]);
 						}
 					}
 					if (!from_table_.empty()) {
-						oss << " FROM " << escape_identifier(from_table_);
+						sql.append(" FROM ", 6);
+						append_identifier(sql, from_table_);
 					}
 					break;
 
 				case query_type::insert:
-					oss << "INSERT INTO " << escape_identifier(target_table_);
+					sql.append("INSERT INTO ", 12);
+					append_identifier(sql, target_table_);
 					if (!insert_rows_.empty()) {
-						auto& first_row = insert_rows_[0];
-						oss << " (";
+						const auto& first_row = insert_rows_[0];
+						sql.append(" (", 2);
 						bool first = true;
 						for (const auto& pair : first_row) {
-							if (!first) oss << ", ";
-							oss << escape_identifier(pair.first);
+							if (!first) sql.append(", ", 2);
+							append_identifier(sql, pair.first);
 							first = false;
 						}
-						oss << ") VALUES ";
+						sql.append(") VALUES ", 9);
 						for (size_t i = 0; i < insert_rows_.size(); ++i) {
-							if (i > 0) oss << ", ";
-							oss << "(";
+							if (i > 0) sql.append(", ", 2);
+							sql.push_back('(');
 							bool first_val = true;
 							for (const auto& pair : insert_rows_[i]) {
-								if (!first_val) oss << ", ";
-								oss << format_value(pair.second);
+								if (!first_val) sql.append(", ", 2);
+								append_value(sql, pair.second);
 								first_val = false;
 							}
-							oss << ")";
+							sql.push_back(')');
 						}
 					} else if (!set_data_.empty()) {
-						oss << " (";
+						sql.append(" (", 2);
 						bool first = true;
 						for (const auto& pair : set_data_) {
-							if (!first) oss << ", ";
-							oss << escape_identifier(pair.first);
+							if (!first) sql.append(", ", 2);
+							append_identifier(sql, pair.first);
 							first = false;
 						}
-						oss << ") VALUES (";
+						sql.append(") VALUES (", 10);
 						first = true;
 						for (const auto& pair : set_data_) {
-							if (!first) oss << ", ";
-							oss << format_value(pair.second);
+							if (!first) sql.append(", ", 2);
+							append_value(sql, pair.second);
 							first = false;
 						}
-						oss << ")";
+						sql.push_back(')');
 					}
 					break;
 
 				case query_type::update:
-					oss << "UPDATE " << escape_identifier(target_table_) << " SET ";
+					sql.append("UPDATE ", 7);
+					append_identifier(sql, target_table_);
+					sql.append(" SET ", 5);
 					{
 						bool first = true;
 						for (const auto& pair : set_data_) {
-							if (!first) oss << ", ";
-							oss << escape_identifier(pair.first) << " = " << format_value(pair.second);
+							if (!first) sql.append(", ", 2);
+							append_identifier(sql, pair.first);
+							sql.append(" = ", 3);
+							append_value(sql, pair.second);
 							first = false;
 						}
 					}
 					break;
 
 				case query_type::delete_query:
-					oss << "DELETE FROM " << escape_identifier(target_table_);
+					sql.append("DELETE FROM ", 12);
+					append_identifier(sql, target_table_);
 					break;
 
 				default:
@@ -234,50 +258,54 @@ namespace kcenon::database
 
 			// Add JOINs
 			for (const auto& join : joins_) {
-				oss << " " << join;
+				sql.push_back(' ');
+				sql += join;
 			}
 
 			// Add WHERE clause
 			if (!where_conditions_.empty()) {
-				oss << " WHERE ";
+				sql.append(" WHERE ", 7);
 				for (size_t i = 0; i < where_conditions_.size(); ++i) {
-					if (i > 0) oss << " AND ";
-					oss << where_conditions_[i].to_sql();
+					if (i > 0) sql.append(" AND ", 5);
+					where_conditions_[i].append_sql(sql);
 				}
 			}
 
 			// Add GROUP BY
 			if (!group_by_columns_.empty()) {
-				oss << " GROUP BY ";
+				sql.append(" GROUP BY ", 10);
 				for (size_t i = 0; i < group_by_columns_.size(); ++i) {
-					if (i > 0) oss << ", ";
-					oss << escape_identifier(group_by_columns_[i]);
+					if (i > 0) sql.append(", ", 2);
+					append_identifier(sql, group_by_columns_[i]);
 				}
 			}
 
 			// Add HAVING
 			if (!having_clause_.empty()) {
-				oss << " HAVING " << having_clause_;
+				sql.append(" HAVING ", 8);
+				sql += having_clause_;
 			}
 
 			// Add ORDER BY
 			if (!order_by_clauses_.empty()) {
-				oss << " ORDER BY ";
+				sql.append(" ORDER BY ", 10);
 				for (size_t i = 0; i < order_by_clauses_.size(); ++i) {
-					if (i > 0) oss << ", ";
-					oss << order_by_clauses_[i];
+					if (i > 0) sql.append(", ", 2);
+					sql += order_by_clauses_[i];
 				}
 			}
 
 			// Add LIMIT and OFFSET
 			if (limit_count_ > 0) {
-				oss << " LIMIT " << limit_count_;
+				sql.append(" LIMIT ", 7);
+				append_uint64(sql, static_cast<uint64_t>(limit_count_));
 			}
 			if (offset_count_ > 0) {
-				oss << " OFFSET " << offset_count_;
+				sql.append(" OFFSET ", 8);
+				append_uint64(sql, static_cast<uint64_t>(offset_count_));
 			}
 
-			return oss.str();
+			return sql;
 		}
 
 		void sql_dialect::reset()
@@ -302,46 +330,57 @@ namespace kcenon::database
 			return db_type_;
 		}
 
-		std::string sql_dialect::escape_identifier(const std::string& identifier) const
+		void sql_dialect::append_identifier(std::string& out, const std::string& identifier) const
 		{
 			switch (db_type_) {
 				case database_types::postgres:
-					return "\"" + identifier + "\"";
+					out.reserve(out.size() + identifier.size() + 2);
+					out.push_back('"');
+					out += identifier;
+					out.push_back('"');
+					break;
 				case database_types::sqlite:
-					return "[" + identifier + "]";
+					out.reserve(out.size() + identifier.size() + 2);
+					out.push_back('[');
+					out += identifier;
+					out.push_back(']');
+					break;
 				default:
-					return identifier;
+					out += identifier;
+					break;
 			}
+		}
+
+		std::string sql_dialect::escape_identifier(const std::string& identifier) const
+		{
+			std::string out;
+			append_identifier(out, identifier);
+			return out;
+		}
+
+		void sql_dialect::append_value(std::string& out, const core::database_value& value) const
+		{
+			std::visit([&out](const auto& val) {
+				using T = std::decay_t<decltype(val)>;
+				if constexpr (std::is_same_v<T, std::string>) {
+					append_quoted_sql_string(out, val);
+				} else if constexpr (std::is_same_v<T, int64_t>) {
+					append_int64(out, val);
+				} else if constexpr (std::is_same_v<T, double>) {
+					append_double(out, val);
+				} else if constexpr (std::is_same_v<T, bool>) {
+					out += (val ? "TRUE" : "FALSE");
+				} else if constexpr (std::is_same_v<T, std::monostate> || std::is_same_v<T, std::nullptr_t>) {
+					out.append("NULL", 4);
+				}
+			}, value);
 		}
 
 		std::string sql_dialect::format_value(const core::database_value& value) const
 		{
-			std::ostringstream oss;
-			std::visit([&oss](const auto& val) {
-				using T = std::decay_t<decltype(val)>;
-				if constexpr (std::is_same_v<T, std::string>) {
-					// Escape single quotes by doubling them (SQL standard)
-					std::string escaped;
-					escaped.reserve(val.size() + 10);
-					for (char c : val) {
-						if (c == '\'') {
-							escaped += "''";
-						} else {
-							escaped += c;
-						}
-					}
-					oss << "'" << escaped << "'";
-				} else if constexpr (std::is_same_v<T, int64_t>) {
-					oss << val;
-				} else if constexpr (std::is_same_v<T, double>) {
-					oss << val;
-				} else if constexpr (std::is_same_v<T, bool>) {
-					oss << (val ? "TRUE" : "FALSE");
-				} else if constexpr (std::is_same_v<T, std::monostate> || std::is_same_v<T, std::nullptr_t>) {
-					oss << "NULL";
-				}
-			}, value);
-			return oss.str();
+			std::string out;
+			append_value(out, value);
+			return out;
 		}
 
 		std::string sql_dialect::join_type_to_string(join_type type) const
@@ -496,6 +535,12 @@ namespace kcenon::database
 			}
 		}
 
+		void mongodb_dialect::set_update_value(const std::string& field, const core::database_value& value)
+		{
+			op_type_ = operation_type::update;
+			update_spec_.insert_or_assign(field, value);
+		}
+
 		void mongodb_dialect::set_delete_table(const std::string& table)
 		{
 			op_type_ = operation_type::delete_op;
@@ -514,74 +559,97 @@ namespace kcenon::database
 
 		std::string mongodb_dialect::build() const
 		{
-			std::ostringstream oss;
+			std::string out;
+			out.reserve(128);
 
 			switch (op_type_) {
 				case operation_type::find:
-					oss << "db." << collection_name_ << ".find(";
-					oss << to_json(filter_);
+					out.append("db.", 3);
+					out += collection_name_;
+					out.append(".find(", 6);
+					append_json(out, filter_);
 					if (!projection_.empty()) {
-						oss << ", " << to_json(projection_);
+						out.append(", ", 2);
+						append_json(out, projection_);
 					}
-					oss << ")";
+					out.push_back(')');
 					if (!sort_spec_.empty()) {
-						oss << ".sort({";
+						out.append(".sort({", 7);
 						bool first = true;
 						for (const auto& pair : sort_spec_) {
-							if (!first) oss << ", ";
-							oss << "\"" << pair.first << "\": " << pair.second;
+							if (!first) out.append(", ", 2);
+							out.push_back('"');
+							out += pair.first;
+							out.append("\": ", 3);
+							append_int64(out, static_cast<int64_t>(pair.second));
 							first = false;
 						}
-						oss << "})";
+						out.append("})", 2);
 					}
 					if (skip_count_ > 0) {
-						oss << ".skip(" << skip_count_ << ")";
+						out.append(".skip(", 6);
+						append_uint64(out, static_cast<uint64_t>(skip_count_));
+						out.push_back(')');
 					}
 					if (limit_count_ > 0) {
-						oss << ".limit(" << limit_count_ << ")";
+						out.append(".limit(", 7);
+						append_uint64(out, static_cast<uint64_t>(limit_count_));
+						out.push_back(')');
 					}
 					break;
 
 				case operation_type::insert:
+					out.append("db.", 3);
+					out += collection_name_;
 					if (documents_.empty()) {
-						oss << "db." << collection_name_ << ".insertOne(" << to_json(document_) << ")";
+						out.append(".insertOne(", 11);
+						append_json(out, document_);
+						out.push_back(')');
 					} else {
-						oss << "db." << collection_name_ << ".insertMany([";
+						out.append(".insertMany([", 13);
 						for (size_t i = 0; i < documents_.size(); ++i) {
-							if (i > 0) oss << ", ";
-							oss << to_json(documents_[i]);
+							if (i > 0) out.append(", ", 2);
+							append_json(out, documents_[i]);
 						}
-						oss << "])";
+						out.append("])", 2);
 					}
 					break;
 
 				case operation_type::update:
-					oss << "db." << collection_name_ << ".updateOne(";
-					oss << to_json(filter_) << ", { \"$set\": " << to_json(update_spec_) << " })";
+					out.append("db.", 3);
+					out += collection_name_;
+					out.append(".updateOne(", 11);
+					append_json(out, filter_);
+					out.append(", { \"$set\": ", 12);
+					append_json(out, update_spec_);
+					out.append(" })", 3);
 					break;
 
 				case operation_type::delete_op:
-					if (limit_count_ == 1) {
-						oss << "db." << collection_name_ << ".deleteOne(" << to_json(filter_) << ")";
-					} else {
-						oss << "db." << collection_name_ << ".deleteMany(" << to_json(filter_) << ")";
-					}
+					out.append("db.", 3);
+					out += collection_name_;
+					out.append(limit_count_ == 1 ? ".deleteOne(" : ".deleteMany(",
+					           limit_count_ == 1 ? 11 : 12);
+					append_json(out, filter_);
+					out.push_back(')');
 					break;
 
 				case operation_type::aggregate:
-					oss << "db." << collection_name_ << ".aggregate([";
+					out.append("db.", 3);
+					out += collection_name_;
+					out.append(".aggregate([", 12);
 					for (size_t i = 0; i < pipeline_.size(); ++i) {
-						if (i > 0) oss << ", ";
-						oss << to_json(pipeline_[i]);
+						if (i > 0) out.append(", ", 2);
+						append_json(out, pipeline_[i]);
 					}
-					oss << "])";
+					out.append("])", 2);
 					break;
 
 				default:
 					throw std::runtime_error("Invalid MongoDB operation type");
 			}
 
-			return oss.str();
+			return out;
 		}
 
 		void mongodb_dialect::reset()
@@ -604,42 +672,58 @@ namespace kcenon::database
 			return database_types::mongodb;
 		}
 
-		std::string mongodb_dialect::to_json(const std::map<std::string, core::database_value>& data) const
+		void mongodb_dialect::append_json(std::string& out, const std::map<std::string, core::database_value>& data) const
 		{
 			if (data.empty()) {
-				return "{}";
+				out.append("{}", 2);
+				return;
 			}
 
-			std::ostringstream oss;
-			oss << "{ ";
+			out.append("{ ", 2);
 			bool first = true;
 			for (const auto& pair : data) {
-				if (!first) oss << ", ";
-				oss << "\"" << pair.first << "\": " << value_to_json(pair.second);
+				if (!first) out.append(", ", 2);
+				out.push_back('"');
+				out += pair.first;
+				out.append("\": ", 3);
+				append_value_json(out, pair.second);
 				first = false;
 			}
-			oss << " }";
-			return oss.str();
+			out.append(" }", 2);
+		}
+
+		std::string mongodb_dialect::to_json(const std::map<std::string, core::database_value>& data) const
+		{
+			std::string out;
+			append_json(out, data);
+			return out;
+		}
+
+		void mongodb_dialect::append_value_json(std::string& out, const core::database_value& value) const
+		{
+			std::visit([&out](const auto& val) {
+				using T = std::decay_t<decltype(val)>;
+				if constexpr (std::is_same_v<T, std::string>) {
+					out.push_back('"');
+					out += val;
+					out.push_back('"');
+				} else if constexpr (std::is_same_v<T, int64_t>) {
+					append_int64(out, val);
+				} else if constexpr (std::is_same_v<T, double>) {
+					append_double(out, val);
+				} else if constexpr (std::is_same_v<T, bool>) {
+					out += (val ? "true" : "false");
+				} else if constexpr (std::is_same_v<T, std::monostate> || std::is_same_v<T, std::nullptr_t>) {
+					out.append("null", 4);
+				}
+			}, value);
 		}
 
 		std::string mongodb_dialect::value_to_json(const core::database_value& value) const
 		{
-			std::ostringstream oss;
-			std::visit([&oss](const auto& val) {
-				using T = std::decay_t<decltype(val)>;
-				if constexpr (std::is_same_v<T, std::string>) {
-					oss << "\"" << val << "\"";
-				} else if constexpr (std::is_same_v<T, int64_t>) {
-					oss << val;
-				} else if constexpr (std::is_same_v<T, double>) {
-					oss << val;
-				} else if constexpr (std::is_same_v<T, bool>) {
-					oss << (val ? "true" : "false");
-				} else if constexpr (std::is_same_v<T, std::monostate> || std::is_same_v<T, std::nullptr_t>) {
-					oss << "null";
-				}
-			}, value);
-			return oss.str();
+			std::string out;
+			append_value_json(out, value);
+			return out;
 		}
 #endif // USE_MONGODB
 
@@ -756,39 +840,40 @@ namespace kcenon::database
 			if (data.empty()) {
 				return;
 			}
+			for (const auto& pair : data) {
+				set_update_value(pair.first, pair.second);
+			}
+		}
+
+		void redis_dialect::set_update_value(const std::string& field, const core::database_value& value)
+		{
 			if (command_ != "HSET" || args_.empty()) {
 				command_ = "HSET";
 				args_.clear();
 				args_.push_back(key_);
 			}
-			for (const auto& pair : data) {
-				std::string serialized;
-				std::visit([&serialized](const auto& val) {
-					using T = std::decay_t<decltype(val)>;
-					if constexpr (std::is_same_v<T, std::string>) {
-						serialized = val;
-					} else if constexpr (std::is_same_v<T, int64_t>) {
-						serialized = std::to_string(val);
-					} else if constexpr (std::is_same_v<T, double>) {
-						serialized = std::to_string(val);
-					} else if constexpr (std::is_same_v<T, bool>) {
-						serialized = val ? "1" : "0";
-					}
-				}, pair.second);
-
-				bool updated = false;
-				for (size_t i = 1; i + 1 < args_.size(); i += 2) {
-					if (args_[i] == pair.first) {
-						args_[i + 1] = serialized;
-						updated = true;
-						break;
-					}
+			std::string serialized;
+			std::visit([&serialized](const auto& val) {
+				using T = std::decay_t<decltype(val)>;
+				if constexpr (std::is_same_v<T, std::string>) {
+					serialized = val;
+				} else if constexpr (std::is_same_v<T, int64_t>) {
+					append_int64(serialized, val);
+				} else if constexpr (std::is_same_v<T, double>) {
+					append_double(serialized, val);
+				} else if constexpr (std::is_same_v<T, bool>) {
+					serialized = val ? "1" : "0";
 				}
-				if (!updated) {
-					args_.push_back(pair.first);
-					args_.push_back(serialized);
+			}, value);
+
+			for (size_t i = 1; i + 1 < args_.size(); i += 2) {
+				if (args_[i] == field) {
+					args_[i + 1] = std::move(serialized);
+					return;
 				}
 			}
+			args_.push_back(field);
+			args_.push_back(std::move(serialized));
 		}
 
 		void redis_dialect::set_delete_table(const std::string& /*table*/)
@@ -813,12 +898,14 @@ namespace kcenon::database
 
 		std::string redis_dialect::build() const
 		{
-			std::ostringstream oss;
-			oss << command_;
+			std::string out;
+			out.reserve(64);
+			out += command_;
 			for (const auto& arg : args_) {
-				oss << " " << arg;
+				out.push_back(' ');
+				out += arg;
 			}
-			return oss.str();
+			return out;
 		}
 
 		void redis_dialect::reset()

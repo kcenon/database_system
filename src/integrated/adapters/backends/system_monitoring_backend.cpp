@@ -5,11 +5,11 @@
 #include <kcenon/database/integrated/adapters/backends/system_monitoring_backend.h>
 
 #include <kcenon/database/core/result.h>
+#include "integrated/adapters/backends/latency_ring_buffer.h"
 #include <kcenon/monitoring/core/performance_monitor.h>
 #include <kcenon/monitoring/exporters/metric_exporters.h>
 
 #include <algorithm>
-#include <numeric>
 #include <sstream>
 
 namespace
@@ -115,6 +115,13 @@ common::VoidResult system_monitoring_backend::shutdown()
 
 		current_metrics_ = database_metrics{};
 		recent_query_latencies_.clear();
+		latency_head_ = 0;
+		latency_count_ = 0;
+		latency_sum_us_ = 0;
+		min_latency_count_ = 0;
+		max_latency_count_ = 0;
+		min_max_dirty_ = false;
+		percentiles_dirty_ = false;
 		initialized_ = false;
 
 		return common::ok();
@@ -138,6 +145,8 @@ common::VoidResult system_monitoring_backend::record_metric(const std::string& n
 	}
 
 	std::lock_guard<std::mutex> lock(mutex_);
+
+	calculate_derived_metrics();
 
 	try
 	{
@@ -172,6 +181,8 @@ common::Result<metrics_snapshot> system_monitoring_backend::get_metrics()
 	}
 
 	std::lock_guard<std::mutex> lock(mutex_);
+
+	calculate_derived_metrics();
 
 	try
 	{
@@ -264,10 +275,19 @@ common::VoidResult system_monitoring_backend::reset()
 
 	std::lock_guard<std::mutex> lock(mutex_);
 
+	calculate_derived_metrics();
+
 	try
 	{
 		current_metrics_ = database_metrics{};
 		recent_query_latencies_.clear();
+		latency_head_ = 0;
+		latency_count_ = 0;
+		latency_sum_us_ = 0;
+		min_latency_count_ = 0;
+		max_latency_count_ = 0;
+		min_max_dirty_ = false;
+		percentiles_dirty_ = false;
 		active_connections_ = 0;
 		idle_connections_ = 0;
 		total_connections_ = 0;
@@ -315,15 +335,25 @@ void system_monitoring_backend::record_query_execution(std::chrono::microseconds
 		monitor_->get_profiler().record_sample("query_execution", duration_ns, success);
 	}
 
-	// Store latency sample
-	recent_query_latencies_.push_back(duration);
-	if (recent_query_latencies_.size() > max_latency_samples_)
-	{
-		recent_query_latencies_.erase(recent_query_latencies_.begin());
-	}
-
-	// Calculate derived metrics
-	calculate_derived_metrics();
+	// Store latency sample in O(1) circular buffer and update incremental avg/min/max
+	detail::record_latency_sample(
+		detail::latency_ring_view{
+			recent_query_latencies_,
+			max_latency_samples_,
+			latency_head_,
+			latency_count_,
+			latency_sum_us_,
+			min_latency_count_,
+			max_latency_count_,
+			min_max_dirty_,
+			percentiles_dirty_,
+			current_metrics_.min_query_latency,
+			current_metrics_.max_query_latency,
+			current_metrics_.avg_query_latency,
+			current_metrics_.p95_query_latency,
+			current_metrics_.p99_query_latency
+		},
+		duration);
 }
 
 void system_monitoring_backend::record_connection_acquired()
@@ -419,6 +449,8 @@ common::Result<database_metrics> system_monitoring_backend::get_database_metrics
 
 	std::lock_guard<std::mutex> lock(mutex_);
 
+	calculate_derived_metrics();
+
 	// Update timestamp
 	current_metrics_.timestamp = std::chrono::system_clock::now();
 
@@ -441,6 +473,8 @@ common::Result<database_metrics> system_monitoring_backend::get_database_metrics
 std::string system_monitoring_backend::export_prometheus_metrics()
 {
 	std::lock_guard<std::mutex> lock(mutex_);
+
+	calculate_derived_metrics();
 
 	std::ostringstream ss;
 
@@ -530,38 +564,22 @@ std::string system_monitoring_backend::export_prometheus_metrics()
 
 void system_monitoring_backend::calculate_derived_metrics()
 {
-	if (recent_query_latencies_.empty())
-	{
-		return;
-	}
-
-	// Create sorted copy for percentile calculation
-	auto sorted_latencies = recent_query_latencies_;
-	std::sort(sorted_latencies.begin(), sorted_latencies.end());
-
-	// Calculate min/max
-	current_metrics_.min_query_latency = sorted_latencies.front();
-	current_metrics_.max_query_latency = sorted_latencies.back();
-
-	// Calculate average
-	auto total_latency = std::accumulate(
-		sorted_latencies.begin(),
-		sorted_latencies.end(),
-		std::chrono::microseconds(0));
-	current_metrics_.avg_query_latency = total_latency / sorted_latencies.size();
-
-	// Calculate percentiles
-	auto calc_percentile = [&sorted_latencies](double percentile) -> std::chrono::microseconds {
-		if (sorted_latencies.empty())
-			return std::chrono::microseconds(0);
-
-		std::size_t index =
-			static_cast<std::size_t>((percentile / 100.0) * (sorted_latencies.size() - 1));
-		return sorted_latencies[index];
-	};
-
-	current_metrics_.p95_query_latency = calc_percentile(95.0);
-	current_metrics_.p99_query_latency = calc_percentile(99.0);
+	detail::flush_latency_derived_metrics(detail::latency_ring_view{
+		recent_query_latencies_,
+		max_latency_samples_,
+		latency_head_,
+		latency_count_,
+		latency_sum_us_,
+		min_latency_count_,
+		max_latency_count_,
+		min_max_dirty_,
+		percentiles_dirty_,
+		current_metrics_.min_query_latency,
+		current_metrics_.max_query_latency,
+		current_metrics_.avg_query_latency,
+		current_metrics_.p95_query_latency,
+		current_metrics_.p99_query_latency
+	});
 }
 
 database_metrics system_monitoring_backend::convert_to_database_metrics(

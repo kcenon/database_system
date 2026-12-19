@@ -32,6 +32,18 @@ using namespace kcenon::database::core;
  * @class SQLiteBackendTest
  * @brief Test fixture for SQLite backend tests
  */
+namespace {
+std::string make_unique_sqlite_test_path() {
+  static std::atomic<uint64_t> counter{0};
+  const auto now = std::chrono::steady_clock::now().time_since_epoch().count();
+  const auto id = counter.fetch_add(1, std::memory_order_relaxed);
+  const auto tmp_dir = std::filesystem::temp_directory_path();
+  return (tmp_dir / ("test_sqlite_" + std::to_string(now) + "_" +
+                     std::to_string(id) + ".db"))
+      .string();
+}
+} // namespace
+
 class SQLiteBackendTest : public ::testing::Test {
 protected:
   std::unique_ptr<sqlite_backend> backend_;
@@ -39,15 +51,17 @@ protected:
 
   void SetUp() override {
     backend_ = std::make_unique<sqlite_backend>();
-    test_db_path_ = "test_sqlite_" + std::to_string(std::time(nullptr)) + ".db";
+    test_db_path_ = make_unique_sqlite_test_path();
   }
 
   void TearDown() override {
     if (backend_ && backend_->is_initialized()) {
       backend_->shutdown();
     }
-    if (std::filesystem::exists(test_db_path_)) {
-      std::filesystem::remove(test_db_path_);
+    backend_.reset();
+    std::error_code ec;
+    if (!test_db_path_.empty()) {
+      std::filesystem::remove(test_db_path_, ec);
     }
   }
 
@@ -387,6 +401,138 @@ TEST_F(SQLiteBackendTest, UnicodeData) {
   ASSERT_TRUE(result.is_ok());
   ASSERT_EQ(result.value().size(), 1u);
   EXPECT_EQ(std::get<std::string>(result.value()[0].at("name")), "한글테스트");
+#else
+  GTEST_SKIP() << "SQLite support not compiled";
+#endif
+}
+
+TEST_F(SQLiteBackendTest, PreparedStatementReuseAndStaticStringLifetime) {
+#ifdef USE_SQLITE
+  ASSERT_TRUE(connectToMemory());
+  ASSERT_TRUE(createTestTable());
+
+  for (int i = 0; i < 40; ++i) {
+    // Construct temporary strings that expire immediately after execute_prepared.
+    std::string sql = "INSERT INTO test_table (name, value) VALUES (?, ?)";
+    std::vector<database_value> params;
+    params.emplace_back(std::string("item_") + std::to_string(i));
+    params.emplace_back(static_cast<double>(i) * 1.5);
+    auto res = backend_->execute_prepared(sql, params);
+    ASSERT_TRUE(res.is_ok());
+  }
+
+  // Empty string binding and reuse of cached select statement.
+  {
+    std::vector<database_value> empty_params;
+    empty_params.emplace_back(std::string(""));
+    empty_params.emplace_back(0.0);
+    ASSERT_TRUE(backend_->execute_prepared(
+        "INSERT INTO test_table (name, value) VALUES (?, ?)", empty_params).is_ok());
+  }
+
+  for (int i = 0; i < 10; ++i) {
+    std::vector<database_value> query_params;
+    query_params.emplace_back(std::string("item_") + std::to_string(i));
+    auto res = backend_->select_prepared(
+        "SELECT name, value FROM test_table WHERE name = ?", query_params);
+    ASSERT_TRUE(res.is_ok());
+    ASSERT_EQ(res.value().size(), 1u);
+    EXPECT_EQ(std::get<std::string>(res.value()[0].at("name")),
+              "item_" + std::to_string(i));
+    EXPECT_DOUBLE_EQ(std::get<double>(res.value()[0].at("value")),
+                     static_cast<double>(i) * 1.5);
+  }
+#else
+  GTEST_SKIP() << "SQLite support not compiled";
+#endif
+}
+
+TEST_F(SQLiteBackendTest, PreparedStatementCacheEvictionAndShutdown) {
+#ifdef USE_SQLITE
+  ASSERT_TRUE(connectToMemory());
+  ASSERT_TRUE(createTestTable());
+  ASSERT_TRUE(backend_->execute_query(
+      "INSERT INTO test_table (name, value) VALUES ('alpha', 42.0)").is_ok());
+
+  // Exceed both prepared (64) and select (32) LRU cache capacities.
+  for (int i = 0; i < 80; ++i) {
+    std::string exec_sql =
+        "UPDATE test_table SET value = ? WHERE id = " + std::to_string((i % 2) + 1) +
+        " /* q" + std::to_string(i) + " */";
+    ASSERT_TRUE(backend_->execute_prepared(exec_sql, {static_cast<int64_t>(i)}).is_ok());
+
+    std::string sel_sql =
+        "SELECT name, value FROM test_table /* s" + std::to_string(i) + " */";
+    auto sel_res = backend_->select_query(sel_sql);
+    ASSERT_TRUE(sel_res.is_ok());
+    ASSERT_EQ(sel_res.value().size(), 1u);
+  }
+
+  // Verify clean shutdown finalizes all cached sqlite3_stmt handles cleanly.
+  EXPECT_TRUE(backend_->shutdown().is_ok());
+  EXPECT_FALSE(backend_->is_initialized());
+#else
+  GTEST_SKIP() << "SQLite support not compiled";
+#endif
+}
+
+TEST_F(SQLiteBackendTest, PreparedStatementSchemaChangeAndErrorReset) {
+#ifdef USE_SQLITE
+  ASSERT_TRUE(connectToMemory());
+  ASSERT_TRUE(backend_->execute_query(
+      "CREATE TABLE items (id INTEGER PRIMARY KEY, code TEXT UNIQUE, score DOUBLE)")
+      .is_ok());
+  ASSERT_TRUE(backend_->execute_prepared(
+      "INSERT INTO items (id, code, score) VALUES (?, ?, ?)",
+      {int64_t{1}, std::string("u1"), 1.0}).is_ok());
+
+  // Trigger a UNIQUE constraint error on the cached prepared statement.
+  auto dup = backend_->execute_prepared(
+      "INSERT INTO items (id, code, score) VALUES (?, ?, ?)",
+      {int64_t{2}, std::string("u1"), 2.0});
+  EXPECT_FALSE(dup.is_ok());
+
+  // Subsequent call with valid binding must succeed (stmt reset & cleared bindings).
+  ASSERT_TRUE(backend_->execute_prepared(
+      "INSERT INTO items (id, code, score) VALUES (?, ?, ?)",
+      {int64_t{2}, std::string("u2"), 2.5}).is_ok());
+
+  // Populate SELECT * cache before schema change.
+  auto before = backend_->select_query("SELECT * FROM items ORDER BY id");
+  ASSERT_TRUE(before.is_ok());
+  ASSERT_EQ(before.value().size(), 2u);
+  EXPECT_EQ(before.value()[0].size(), 3u);
+
+  // Alter schema and verify cached SELECT * picks up new column metadata.
+  ASSERT_TRUE(backend_->execute_query(
+      "ALTER TABLE items ADD COLUMN tag TEXT DEFAULT 'v1'").is_ok());
+  auto after = backend_->select_query("SELECT * FROM items ORDER BY id");
+  ASSERT_TRUE(after.is_ok());
+  ASSERT_EQ(after.value().size(), 2u);
+  EXPECT_EQ(after.value()[0].size(), 4u);
+  EXPECT_EQ(std::get<std::string>(after.value()[0].at("tag")), "v1");
+#else
+  GTEST_SKIP() << "SQLite support not compiled";
+#endif
+}
+
+TEST_F(SQLiteBackendTest, ReinitializeClearsPreparedCache) {
+#ifdef USE_SQLITE
+  ASSERT_TRUE(connectToFile());
+  ASSERT_TRUE(backend_->execute_query(
+      "CREATE TABLE reinit_test (id INTEGER PRIMARY KEY, val TEXT)").is_ok());
+  ASSERT_TRUE(backend_->execute_prepared(
+      "INSERT INTO reinit_test (id, val) VALUES (?, ?)",
+      {int64_t{1}, std::string("first")}).is_ok());
+
+  ASSERT_TRUE(backend_->shutdown().is_ok());
+  ASSERT_TRUE(connectToFile());
+
+  auto res = backend_->select_prepared(
+      "SELECT val FROM reinit_test WHERE id = ?", {int64_t{1}});
+  ASSERT_TRUE(res.is_ok());
+  ASSERT_EQ(res.value().size(), 1u);
+  EXPECT_EQ(std::get<std::string>(res.value()[0].at("val")), "first");
 #else
   GTEST_SKIP() << "SQLite support not compiled";
 #endif

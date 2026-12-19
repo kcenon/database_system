@@ -3,8 +3,7 @@
 // See the LICENSE file in the project root for full license information.
 
 #include <kcenon/database/query_builder/value_formatter.h>
-#include <sstream>
-#include <iomanip>
+#include "core/numeric_utils.h"
 #include <cmath>
 #include <variant>
 
@@ -17,7 +16,7 @@ std::string value_formatter::format(const core::database_value& value) const {
     return std::visit([this](auto&& arg) -> std::string {
         using T = std::decay_t<decltype(arg)>;
 
-        if constexpr (std::is_same_v<T, std::monostate>) {
+        if constexpr (std::is_same_v<T, std::monostate> || std::is_same_v<T, std::nullptr_t>) {
             return null_literal();
         }
         else if constexpr (std::is_same_v<T, std::string>) {
@@ -98,7 +97,9 @@ std::string value_formatter::format_string(const std::string& str) const {
 }
 
 std::string value_formatter::format_int(int64_t num) const {
-    return std::to_string(num);
+    std::string out;
+    detail::append_int64(out, num);
+    return out;
 }
 
 std::string value_formatter::format_double(double num) const {
@@ -110,10 +111,9 @@ std::string value_formatter::format_double(double num) const {
         return num > 0 ? "'Infinity'" : "'-Infinity'";
     }
 
-    // Format with appropriate precision
-    std::ostringstream oss;
-    oss << std::setprecision(15) << num;
-    return oss.str();
+    std::string out;
+    detail::append_double(out, num, 15);
+    return out;
 }
 
 std::string value_formatter::format_bool(bool val) const {
@@ -124,25 +124,21 @@ std::string value_formatter::format_blob(const std::vector<uint8_t>& data) const
     switch (db_type_) {
         case database_types::postgres: {
             // PostgreSQL hex format: '\x...'
-            std::ostringstream oss;
-            oss << "'\\x";
-            for (uint8_t byte : data) {
-                oss << std::hex << std::setw(2) << std::setfill('0')
-                    << static_cast<int>(byte);
-            }
-            oss << "'";
-            return oss.str();
+            std::string out;
+            out.reserve(4 + data.size() * 2);
+            out.append("'\\x", 3);
+            detail::append_hex_bytes(out, data);
+            out.push_back('\'');
+            return out;
         }
         case database_types::sqlite: {
             // SQLite hex format: X'...'
-            std::ostringstream oss;
-            oss << "X'";
-            for (uint8_t byte : data) {
-                oss << std::hex << std::setw(2) << std::setfill('0')
-                    << static_cast<int>(byte);
-            }
-            oss << "'";
-            return oss.str();
+            std::string out;
+            out.reserve(3 + data.size() * 2);
+            out.append("X'", 2);
+            detail::append_hex_bytes(out, data);
+            out.push_back('\'');
+            return out;
         }
         default:
             return "NULL";  // Unsupported for this database

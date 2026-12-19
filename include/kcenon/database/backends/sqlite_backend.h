@@ -142,7 +142,13 @@ private:
 	 */
 	core::database_value convert_sqlite_value(void* stmt, int column_index);
 
+	struct stmt_cache;
+	struct stmt_cache_deleter {
+		void operator()(stmt_cache* ptr) const noexcept;
+	};
+
 	void* connection_{nullptr};                      ///< SQLite connection (sqlite3*)
+	std::unique_ptr<stmt_cache, stmt_cache_deleter> stmt_cache_; ///< Per-connection LRU stmt cache
 	std::atomic<bool> in_transaction_{false};        ///< Transaction state
 	mutable std::string last_error_;                 ///< Last error message
 	core::connection_config connection_config_;      ///< Cached connection config

@@ -170,7 +170,23 @@ private:
 	 */
 	unsigned int execute_modification_query(const std::string& query_string);
 
+	/**
+	 * @brief Flush queued server-side DEALLOCATEs when no transaction is active.
+	 */
+	void flush_pending_deallocations();
+
+	/**
+	 * @brief Return a cached server-side prepared statement name or prepare it.
+	 */
+	std::string prepare_or_get_statement(const std::string& query);
+
+	struct prepared_cache;
+	struct prepared_cache_deleter {
+		void operator()(prepared_cache* ptr) const noexcept;
+	};
+
 	void* connection_{nullptr};                 ///< PostgreSQL connection (PGconn* or pqxx::connection*)
+	std::unique_ptr<prepared_cache, prepared_cache_deleter> prepared_cache_; ///< Bounded LRU prepared statement cache
 	std::atomic<bool> in_transaction_{false};   ///< Transaction state (mirrors active_txn_ under USE_POSTGRESQL)
 	void* active_txn_{nullptr};                 ///< Active pqxx::work* when a multi-statement txn is open (USE_POSTGRESQL only; nullptr otherwise)
 	mutable std::string last_error_;            ///< Last error message

@@ -3,7 +3,7 @@
 // See the LICENSE file in the project root for full license information.
 
 #include <kcenon/database/query_builder.h>
-#include <sstream>
+#include "core/numeric_utils.h"
 #include <algorithm>
 #include <stdexcept>
 
@@ -19,121 +19,126 @@ namespace kcenon::database
 	{
 	}
 
-	std::string query_condition::to_sql() const
+	void query_condition::append_sql(std::string& out) const
 	{
 		if (!raw_condition_.empty()) {
-			return raw_condition_;
+			out += raw_condition_;
+			return;
 		}
 
 		if (!sub_conditions_.empty()) {
-			std::ostringstream oss;
-			oss << "(";
+			out.push_back('(');
 			for (size_t i = 0; i < sub_conditions_.size(); ++i) {
 				if (i > 0) {
-					oss << " " << logical_operator_ << " ";
+					out.push_back(' ');
+					out += logical_operator_;
+					out.push_back(' ');
 				}
-				oss << sub_conditions_[i].to_sql();
+				sub_conditions_[i].append_sql(out);
 			}
-			oss << ")";
-			return oss.str();
+			out.push_back(')');
+			return;
 		}
 
-		std::ostringstream oss;
-		oss << field_ << " " << operator_ << " ";
+		out.reserve(out.size() + field_.size() + operator_.size() + 16);
+		out += field_;
+		out.push_back(' ');
+		out += operator_;
+		out.push_back(' ');
 
-		std::visit([&oss](const auto& val) {
+		std::visit([&out](const auto& val) {
 			using T = std::decay_t<decltype(val)>;
 			if constexpr (std::is_same_v<T, std::string>) {
-			// Escape single quotes by doubling them (SQL standard)
-			std::string escaped;
-			escaped.reserve(val.size() + 10);
-			for (char c : val) {
-				if (c == '\'') {
-					escaped += "''";
-				} else {
-					escaped += c;
-				}
-			}
-			oss << "'" << escaped << "'";
+				detail::append_quoted_sql_string(out, val);
 			} else if constexpr (std::is_same_v<T, int64_t>) {
-				oss << val;
+				detail::append_int64(out, val);
 			} else if constexpr (std::is_same_v<T, double>) {
-				oss << val;
+				detail::append_double(out, val);
 			} else if constexpr (std::is_same_v<T, bool>) {
-				oss << (val ? "TRUE" : "FALSE");
-			} else if constexpr (std::is_same_v<T, std::monostate>) {
-				oss << "NULL";
+				out += (val ? "TRUE" : "FALSE");
+			} else if constexpr (std::is_same_v<T, std::nullptr_t> || std::is_same_v<T, std::monostate>) {
+				out.append("NULL", 4);
 			}
 		}, value_);
-
-		return oss.str();
 	}
 
-	std::string query_condition::to_mongodb() const
+	std::string query_condition::to_sql() const
+	{
+		std::string out;
+		out.reserve(64);
+		append_sql(out);
+		return out;
+	}
+
+	void query_condition::append_mongodb(std::string& out) const
 	{
 		if (!raw_condition_.empty()) {
-			return raw_condition_;
+			out += raw_condition_;
+			return;
 		}
 
 		if (!sub_conditions_.empty()) {
-			std::ostringstream oss;
-			std::string mongo_op = (logical_operator_ == "AND") ? "$and" : "$or";
-			oss << "{ \"" << mongo_op << "\": [";
+			const char* mongo_op = (logical_operator_ == "AND") ? "$and" : "$or";
+			out.append("{ \"", 3);
+			out += mongo_op;
+			out.append("\": [", 4);
 			for (size_t i = 0; i < sub_conditions_.size(); ++i) {
-				if (i > 0) oss << ", ";
-				oss << sub_conditions_[i].to_mongodb();
+				if (i > 0) out.append(", ", 2);
+				sub_conditions_[i].append_mongodb(out);
 			}
-			oss << "] }";
-			return oss.str();
+			out.append("] }", 3);
+			return;
 		}
 
-		std::ostringstream oss;
-		oss << "{ \"" << field_ << "\": ";
-
-		if (operator_ == "=") {
-			std::visit([&oss](const auto& val) {
+		auto append_mongo_val = [&out](const core::database_value& v) {
+			std::visit([&out](const auto& val) {
 				using T = std::decay_t<decltype(val)>;
 				if constexpr (std::is_same_v<T, std::string>) {
-					oss << "\"" << val << "\"";
+					out.push_back('"');
+					out += val;
+					out.push_back('"');
 				} else if constexpr (std::is_same_v<T, int64_t>) {
-					oss << val;
+					detail::append_int64(out, val);
 				} else if constexpr (std::is_same_v<T, double>) {
-					oss << val;
+					detail::append_double(out, val);
 				} else if constexpr (std::is_same_v<T, bool>) {
-					oss << (val ? "true" : "false");
-				} else if constexpr (std::is_same_v<T, std::monostate>) {
-					oss << "null";
+					out += (val ? "true" : "false");
+				} else if constexpr (std::is_same_v<T, std::nullptr_t> || std::is_same_v<T, std::monostate>) {
+					out.append("null", 4);
 				}
-			}, value_);
+			}, v);
+		};
+
+		out.append("{ \"", 3);
+		out += field_;
+		out.append("\": ", 3);
+
+		if (operator_ == "=") {
+			append_mongo_val(value_);
 		} else {
-			std::string mongo_op;
+			const char* mongo_op = "$eq";
 			if (operator_ == ">") mongo_op = "$gt";
 			else if (operator_ == ">=") mongo_op = "$gte";
 			else if (operator_ == "<") mongo_op = "$lt";
 			else if (operator_ == "<=") mongo_op = "$lte";
 			else if (operator_ == "!=") mongo_op = "$ne";
-			else mongo_op = "$eq";
 
-			oss << "{ \"" << mongo_op << "\": ";
-			std::visit([&oss](const auto& val) {
-				using T = std::decay_t<decltype(val)>;
-				if constexpr (std::is_same_v<T, std::string>) {
-					oss << "\"" << val << "\"";
-				} else if constexpr (std::is_same_v<T, int64_t>) {
-					oss << val;
-				} else if constexpr (std::is_same_v<T, double>) {
-					oss << val;
-				} else if constexpr (std::is_same_v<T, bool>) {
-					oss << (val ? "true" : "false");
-				} else if constexpr (std::is_same_v<T, std::monostate>) {
-					oss << "null";
-				}
-			}, value_);
-			oss << " }";
+			out.append("{ \"", 3);
+			out += mongo_op;
+			out.append("\": ", 3);
+			append_mongo_val(value_);
+			out.append(" }", 2);
 		}
 
-		oss << " }";
-		return oss.str();
+		out.append(" }", 2);
+	}
+
+	std::string query_condition::to_mongodb() const
+	{
+		std::string out;
+		out.reserve(64);
+		append_mongodb(out);
+		return out;
 	}
 
 	std::string query_condition::to_redis() const
@@ -311,9 +316,7 @@ namespace kcenon::database
 	{
 		ensure_dialect();
 		if (dialect_) {
-			std::map<std::string, core::database_value> data;
-			data[field] = value;
-			dialect_->set_update_data(data);
+			dialect_->set_update_value(field, value);
 		}
 		return *this;
 	}

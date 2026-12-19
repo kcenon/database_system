@@ -192,6 +192,38 @@ TEST(destructor_safety) {
 	// Should not crash
 }
 
+// Test 11: Fallback monitoring latency ring buffer & lazy percentiles
+TEST(latency_ring_buffer_percentiles) {
+	db_monitoring_config config;
+	config.enable_metrics = true;
+
+	monitoring_adapter monitor(config, monitoring_backend_type::fallback);
+	auto init_res = monitor.initialize();
+	ASSERT_TRUE(init_res.is_ok());
+
+	// Record more samples than the ring buffer window to verify overwrite + nth_element.
+	for (int i = 1; i <= 2500; ++i) {
+		monitor.record_query_execution(
+			std::chrono::microseconds(static_cast<int64_t>((i % 1000) + 1)),
+			(i % 20) != 0);
+	}
+
+	auto metrics_res = monitor.get_database_metrics();
+	ASSERT_TRUE(metrics_res.is_ok());
+	const auto& m = metrics_res.value();
+	ASSERT_TRUE(m.total_queries == 2500u);
+	ASSERT_TRUE(m.min_query_latency.count() == 1);
+	ASSERT_TRUE(m.max_query_latency.count() == 1000);
+	ASSERT_TRUE(m.p95_query_latency.count() >= 900);
+	ASSERT_TRUE(m.p99_query_latency.count() >= m.p95_query_latency.count());
+	ASSERT_TRUE(m.p99_query_latency.count() <= m.max_query_latency.count());
+
+	monitor.reset();
+	auto reset_res = monitor.get_database_metrics();
+	ASSERT_TRUE(reset_res.is_ok());
+	ASSERT_TRUE(reset_res.value().total_queries == 0u);
+}
+
 //==============================================================================
 // Main Test Runner
 //==============================================================================
@@ -211,6 +243,7 @@ int main() {
 	RUN_TEST(multiple_instances);
 	RUN_TEST(move_semantics);
 	RUN_TEST(destructor_safety);
+	RUN_TEST(latency_ring_buffer_percentiles);
 
 	std::cout << "\n=== Test Summary ===\n";
 	std::cout << "Passed: " << tests_passed << "\n";

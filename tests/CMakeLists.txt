@@ -808,6 +808,70 @@ if(GTest_FOUND OR gtest_FOUND)
     )
 
     message(STATUS "Async operations unit tests configured (Issue #369)")
+
+    if(USE_THREAD_SYSTEM)
+        set(_ASYNC_THREAD_SYSTEM_TARGET "")
+        foreach(_candidate thread_system::thread_system thread_system ThreadSystem)
+            if(TARGET ${_candidate})
+                set(_ASYNC_THREAD_SYSTEM_TARGET ${_candidate})
+                break()
+            endif()
+        endforeach()
+
+        set(_ASYNC_THREAD_SYSTEM_EXTRA_LIBS "")
+        if(NOT _ASYNC_THREAD_SYSTEM_TARGET AND DEFINED DATABASE_THREAD_SYSTEM_LIBRARY AND EXISTS "${DATABASE_THREAD_SYSTEM_LIBRARY}")
+            set(_ASYNC_THREAD_SYSTEM_TARGET "${DATABASE_THREAD_SYSTEM_LIBRARY}")
+            find_package(simdutf CONFIG QUIET)
+            if(TARGET simdutf::simdutf)
+                list(APPEND _ASYNC_THREAD_SYSTEM_EXTRA_LIBS simdutf::simdutf)
+            else()
+                find_library(_DATABASE_SIMDUTF_LIB simdutf)
+                if(_DATABASE_SIMDUTF_LIB)
+                    list(APPEND _ASYNC_THREAD_SYSTEM_EXTRA_LIBS "${_DATABASE_SIMDUTF_LIB}")
+                endif()
+            endif()
+        endif()
+
+        if(_ASYNC_THREAD_SYSTEM_TARGET)
+            add_executable(async_thread_system_test
+                async/test_async_operations.cpp
+            )
+
+            target_compile_definitions(async_thread_system_test PRIVATE
+                DATABASE_TEST_WITH_THREAD_SYSTEM=1
+            )
+
+            set(_ASYNC_TS_GTEST_LIBS gtest gtest_main)
+            if(GTest_FOUND)
+                set(_ASYNC_TS_GTEST_LIBS GTest::gtest GTest::gtest_main)
+            endif()
+
+            target_link_libraries(async_thread_system_test PRIVATE
+                database
+                ${_ASYNC_THREAD_SYSTEM_TARGET}
+                ${_ASYNC_THREAD_SYSTEM_EXTRA_LIBS}
+                ${_ASYNC_TS_GTEST_LIBS}
+                Threads::Threads
+            )
+
+            set_target_properties(async_thread_system_test PROPERTIES
+                CXX_STANDARD 20
+                CXX_STANDARD_REQUIRED ON
+                RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin
+            )
+
+            add_test(NAME AsyncThreadSystemTests COMMAND async_thread_system_test)
+
+            gtest_discover_tests(async_thread_system_test
+                TEST_PREFIX "ThreadSystem."
+                PROPERTIES
+                    TIMEOUT ${TEST_TIMEOUT}
+                DISCOVERY_TIMEOUT 60
+            )
+
+            message(STATUS "Async thread_system integration unit tests configured")
+        endif()
+    endif()
 endif()
 
 ##################################################

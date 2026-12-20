@@ -1,3 +1,5 @@
+> **Deprecated / Archived**: Historical redirect stub for the removed `database_base` interface (removed in #325).
+
 <!-- SSOT-REDIRECT: canonical document is docs/MIGRATION_database_base.md. This duplicate mirror was collapsed into a redirect stub per #592 to enforce a single source of truth. -->
 ---
 doc_id: "DBS-GUID-022"

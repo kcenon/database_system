@@ -20,7 +20,7 @@ category: "GUID"
 
 ## Table of Contents
 
-- [Installation & Setup](#installation--setup)
+- [Installation and Setup](#installation-and-setup)
 - [Basic Usage](#basic-usage)
 - [Backend Selection](#backend-selection)
 - [Connection Pooling](#connection-pooling)
@@ -35,7 +35,7 @@ category: "GUID"
 
 ---
 
-## Installation & Setup
+## Installation and Setup
 
 ### Q: What are the minimum requirements?
 
@@ -1254,8 +1254,8 @@ namespace {
 ```
 
 For detailed implementation, see:
-- [Backend Registry](../../database/core/backend_registry.h)
-- [Database Backend Interface](../../database/core/database_backend.h)
+- [Backend Registry](../../include/kcenon/database/core/backend_registry.h)
+- [Database Backend Interface](../../include/kcenon/database/core/database_backend.h)
 - [Architecture Guide](../ARCHITECTURE.md)
 
 ### Q: Can I extend database_system with custom backends?

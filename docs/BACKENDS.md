@@ -1,8 +1,8 @@
 ---
 doc_id: "DBS-GUID-002"
 doc_title: "Backend and Integration Feature Matrix"
-doc_version: "1.1.0"
-doc_date: "2026-05-31"
+doc_version: "2.0.0"
+doc_date: "2026-12-20"
 doc_status: "Released"
 project: "database_system"
 category: "GUID"
@@ -41,8 +41,8 @@ command that verifies the feature configures.
 | container_system integration | `USE_CONTAINER_SYSTEM` | **ON** | `ecosystem` | No | Optional (graceful fallback) | `cmake -B build -DUSE_CONTAINER_SYSTEM=ON` |
 | logger_system integration | (auto, via adapters) | n/a | `ecosystem` | No | Optional (graceful fallback) | `cmake -B build -DUSE_THREAD_SYSTEM=ON` |
 | common_system (Tier 0) | (required, auto) | n/a (`BUILD_WITH_COMMON_SYSTEM` set ON on detection) | `kcenon-common-system` (top-level dependency) | **Yes** (always) | Required | `cmake --preset default` (FATAL_ERROR if missing) |
-| Legacy `<database/...>` include shims | `DATABASE_DISABLE_LEGACY_HEADERS` | OFF (shims **installed**) | n/a | n/a | Deprecated, removal in **2.0.0** | `cmake --preset default` then check `<prefix>/include/database/` |
-| Legacy `database::` namespace alias | `DATABASE_DISABLE_LEGACY_NAMESPACE` | OFF (alias **active**) | n/a | n/a | Deprecated, removal in **2.0.0** | compile any source using `database::` against installed headers |
+| Legacy `<database/...>` include shims | `DATABASE_DISABLE_LEGACY_HEADERS` | OFF (shims **installed**) | n/a | n/a | Deprecated, removal in **3.0.0** | `cmake --preset default` then check `<prefix>/include/database/` |
+| Legacy `database::` namespace alias | `DATABASE_DISABLE_LEGACY_NAMESPACE` | OFF (alias **active**) | n/a | n/a | Deprecated, removal in **3.0.0** | compile any source using `database::` against installed headers |
 
 Notes:
 
@@ -170,7 +170,11 @@ database\_system project.
 > execute integration tests or runtime connections, not to configure or build —
 > the default configure does not contact any database server.
 
-> **Note (Phase 4.3)**: Local client-side connection pooling has been removed. Production pooling is handled server-side via ProxyMode with `database_server` middleware. See [CHANGELOG](CHANGELOG.md) and [README](../README.md).
+> **Note (`#568`)**: Local thread-safe connection pooling is available via
+> `kcenon::database::core::pool::connection_pool` (`<kcenon/database/core/connection_pool.h>`,
+> constructed with `pool::connection_pool::create()`). It works uniformly with any
+> `database_backend` implementation alongside direct backend APIs; `ProxyMode`
+> remains stub-only. See [advanced/POOLING.md](advanced/POOLING.md) and [README](../README.md).
 
 ### SQLite
 
@@ -243,20 +247,20 @@ release without deprecation warnings.
 ## 7. Legacy Include Shim and Namespace Lifecycle
 
 The pre-#591 public surface is preserved by two backward-compatibility mechanisms,
-both **installed by default** and both **scheduled for removal in version 2.0.0**.
+both **installed by default**, **retained in 2.0.0**, and both **scheduled for removal in version 3.0.0**.
 Because removing a public include path or a public namespace spelling is
 source-breaking, removal is deferred to the next SemVer **major** release (current
-version is 1.0.0).
+version is 2.0.0).
 
 | Compatibility surface | Controlling option | Default | Behavior | Removal target |
 |---|---|:---:|---|:---:|
-| Legacy `<database/...>` include shims (53 forwarding headers under `legacy_include/database/`) | `DATABASE_DISABLE_LEGACY_HEADERS` | OFF (installed) | Each shim emits a `#pragma message` redirecting to `<kcenon/database/...>` and includes the canonical header | **2.0.0** |
-| Legacy `database::` namespace alias (`kcenon/database/compat.h`) | `DATABASE_DISABLE_LEGACY_NAMESPACE` | OFF (alias active) | `namespace database = kcenon::database;` keeps the old spelling compiling | **2.0.0** |
+| Legacy `<database/...>` include shims (forwarding headers under `legacy_include/database/`) | `DATABASE_DISABLE_LEGACY_HEADERS` | OFF (installed) | Each shim emits a `#pragma message` redirecting to `<kcenon/database/...>` and includes the canonical header | **3.0.0** |
+| Legacy `database::` namespace alias (`kcenon/database/compat.h`) | `DATABASE_DISABLE_LEGACY_NAMESPACE` | OFF (alias active) | `namespace database = kcenon::database;` keeps the old spelling compiling | **3.0.0** |
 
 - Consumers that have migrated to `<kcenon/database/...>` and `kcenon::database::`
   can set `DATABASE_DISABLE_LEGACY_HEADERS=ON` and/or
   `DATABASE_DISABLE_LEGACY_NAMESPACE` to build without the compatibility surface.
-- Both surfaces are intended to be removed together in the **2.0.0** breaking
+- Both surfaces are intended to be removed together in the **3.0.0** breaking
   window so consumers migrate include path and namespace in one step.
 - See issues [#582](https://github.com/kcenon/database_system/issues/582) and
   [#591](https://github.com/kcenon/database_system/issues/591) and the CHANGELOG
@@ -334,7 +338,7 @@ Legend: done = met, partial = in progress, -- = not started.
 | Stability                  | Stable     | Stable | Experimental | Experimental |
 | CRUD operations            | Yes        | Yes    | Partial      | Partial      |
 | Parameterized queries      | Yes        | Yes    | N/A          | N/A          |
-| Connection pooling         | Yes        | N/A    | Unvalidated  | Unvalidated  |
+| Connection pooling         | Yes (`core::pool::connection_pool`) | Yes (`core::pool::connection_pool`) | Unvalidated  | Unvalidated  |
 | Transaction support        | Yes        | Yes    | Limited      | No           |
 | Dedicated test suite       | Yes        | Yes    | No           | No           |
 | CI coverage (all platforms)| Yes        | Yes    | No           | No           |

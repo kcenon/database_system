@@ -224,7 +224,7 @@ cmake -B build -G Ninja \
 - Transaction overhead
 - Cache hit rates
 
-**Baseline**: See [PERFORMANCE_BENCHMARKS.md](../performance/BENCHMARKS.md)
+**Baseline**: See [BENCHMARKS.md](../BENCHMARKS.md) and [BASELINE.md](../performance/BASELINE.md)
 
 **Schedule**: On push to main + monthly
 
@@ -756,7 +756,7 @@ docker run -p 5433:5432 postgres:15
 
 - [Contributing Guide](CONTRIBUTING.md) - General contribution guidelines
 - [Build Guide](../guides/BUILD_GUIDE.md) - Detailed build instructions
-- [Performance Benchmarks](../performance/BENCHMARKS.md) - Performance baselines
+- [Performance Benchmarks](../BENCHMARKS.md) - Performance baselines
 - [Troubleshooting](../guides/TROUBLESHOOTING.md) - General troubleshooting
 
 ---

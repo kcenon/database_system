@@ -96,30 +96,10 @@ The **unified database system** (`database/integrated/`) is the top-level integr
 
 ### System Layers
 
-```
-┌─────────────────────────────────────────────────────────────────┐
-│                      Application Code                           │
-├─────────────────────────────────────────────────────────────────┤
-│               unified_database_system (Public API)              │
-│         Builder Pattern  │  Sync/Async  │  Transactions         │
-├─────────────────────────────────────────────────────────────────┤
-│                  database_coordinator                           │
-│         Lifecycle Management  │  Health Aggregation             │
-├──────────────────┬──────────────────┬───────────────────────────┤
-│  logger_adapter  │ monitoring_adapter│    thread_adapter        │
-│  ┌────────────┐  │  ┌────────────┐  │  ┌────────────┐          │
-│  │  system    │  │  │  fallback  │  │  │  fallback  │          │
-│  │  fallback  │  │  │  null      │  │  │  null      │          │
-│  │  null      │  │  └────────────┘  │  └────────────┘          │
-│  └────────────┘  │                  │                           │
-├──────────────────┴──────────────────┴───────────────────────────┤
-│           connection_string_builder  │  connection_pool         │
-├─────────────────────────────────────────────────────────────────┤
-│           Database Backends (postgres, sqlite, mongodb, redis)  │
-├─────────────────────────────────────────────────────────────────┤
-│           Protocol Layer (binary message serialization)         │
-└─────────────────────────────────────────────────────────────────┘
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../assets/diagrams/unified-database-layers-dark.svg">
+  <img src="../assets/diagrams/unified-database-layers.svg" alt="Unified Database System Layers">
+</picture>
 
 ### Component Relationships
 

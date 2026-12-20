@@ -3,8 +3,8 @@
 
 @tableofcontents
 
-@c database_system targets four backends — SQLite, PostgreSQL, MySQL, and
-MongoDB — through a single @c database_backend interface plus a runtime
+@c database_system targets four backends — SQLite, PostgreSQL, MongoDB (experimental),
+and Redis (experimental) — through a single @c database_backend interface plus a runtime
 @c backend_registry. Application code stays the same; only the connection
 string and the @c set_mode() argument change.
 
@@ -14,14 +14,14 @@ backends.
 
 @section be_matrix Backend Capability Matrix
 
-| Feature | SQLite | PostgreSQL | MySQL | MongoDB |
-|---------|--------|------------|-------|---------|
-| ACID transactions | yes | yes | yes (InnoDB) | per-document |
+| Feature | SQLite | PostgreSQL | MongoDB (Experimental) | Redis (Experimental) |
+|---------|--------|------------|------------------------|----------------------|
+| ACID transactions | yes | yes | per-document | MULTI/EXEC (no relational ACID) |
 | Concurrent writers | single | many | many | many |
-| SQL dialect | SQLite | ANSI + extensions | MySQL | n/a (BSON) |
-| Auto-increment | @c INTEGER @c PRIMARY @c KEY @c AUTOINCREMENT | @c SERIAL / @c IDENTITY | @c AUTO_INCREMENT | @c _id |
-| Server-side pooling | n/a (file) | yes | yes | yes |
-| Recommended use | embedded, tests, edge | OLTP, analytics, JSON | OLTP, web | document store |
+| Dialect | SQLite | ANSI + extensions | BSON command | Key-Value commands |
+| Auto-increment | @c INTEGER @c PRIMARY @c KEY @c AUTOINCREMENT | @c SERIAL / @c IDENTITY | @c _id | N/A |
+| Pooling | @c core::pool::connection_pool | @c core::pool::connection_pool | Unvalidated | Unvalidated |
+| Recommended use | embedded, tests, edge | OLTP, analytics, JSON | document store | cache / key-value |
 
 @section be_select Selecting a Backend
 
@@ -56,13 +56,13 @@ auto sqlite_db = open_db(database_types::sqlite, "file:app.sqlite3");
 auto pg_db = open_db(database_types::postgres,
     "host=localhost port=5432 dbname=app user=app password=secret");
 
-// MySQL
-auto mysql_db = open_db(database_types::mysql,
-    "host=localhost;port=3306;dbname=app;user=app;password=secret");
-
-// MongoDB
+// MongoDB (experimental)
 auto mongo_db = open_db(database_types::mongodb,
     "mongodb://localhost:27017/app");
+
+// Redis (experimental)
+auto redis_db = open_db(database_types::redis,
+    "redis://localhost:6379/0");
 @endcode
 
 @warning Some backends are gated behind CMake options. Build with
@@ -103,21 +103,10 @@ auto inserted = pg_db->select_query_result(
     "INSERT INTO audit (data) VALUES ('{\"k\":1}'::jsonb) RETURNING id, ts");
 @endcode
 
-@subsection be_mysql MySQL
+@subsection be_redis Redis (Experimental)
 
-Use InnoDB tables for transactional safety. The backend honors
-backtick-quoted identifiers and the standard @c AUTO_INCREMENT semantics.
-
-@code{.cpp}
-mysql_db->create_query_result(
-    "CREATE TABLE IF NOT EXISTS sessions ("
-    "  id        BIGINT AUTO_INCREMENT PRIMARY KEY,"
-    "  user_id   BIGINT NOT NULL,"
-    "  token     VARCHAR(64) NOT NULL UNIQUE,"
-    "  expires   DATETIME NOT NULL,"
-    "  INDEX idx_user (user_id)"
-    ") ENGINE=InnoDB");
-@endcode
+Use Redis for key-value lookups and caching via @c redis_backend.
+Like MongoDB, the Redis backend is experimental and disabled by default.
 
 @subsection be_mongo MongoDB
 
@@ -165,9 +154,10 @@ Proxy mode is the planned alternative where many clients share an
 external @c database_server pool. The client API is identical — the
 runtime simply marshals requests to the proxy instead of the driver.
 
-@warning Proxy mode is currently a stub. Local connection pooling was
-removed in Phase 4.3 in anticipation of the proxy implementation. Until
-then, rely on direct mode plus driver-level pooling.
+@warning Server-side proxy mode remains a stub. Local in-process thread-safe
+connection pooling is implemented via @c kcenon::database::core::pool::connection_pool
+(@c <kcenon/database/core/connection_pool.h>, constructed with
+@c pool::connection_pool::create()).
 
 @section be_migration Migrating Between Backends
 

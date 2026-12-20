@@ -35,7 +35,7 @@ category: "QUAL"
 | **CI/CD** | A+ | ✅ 자동화됨 | 멀티 플랫폼, 새니타이저, 커버리지 |
 | **문서화** | A | ✅ 포괄적 | API 문서, 가이드, 예제 |
 | **테스트 커버리지** | A | ✅ 광범위 | 유닛, 통합, 성능 테스트 |
-| **성능** | A+ | ✅ 벤치마크됨 | 1.16M+ ops/s, 77ns 지연시간 |
+| **성능** | A+ | ✅ 벤치마크됨 | 3.08M pool acq/s (10T), 5.19M async tasks/s (1w) |
 
 ### 핵심 프로덕션 메트릭
 
@@ -239,11 +239,11 @@ Peak memory usage: 8,850 MB
 
 | 리소스 타입 | RAII 래퍼 | 정리 | 검증됨 |
 |-----------|----------|-----|-------|
-| 데이터베이스 연결 | `std::shared_ptr<database_base>` | 자동 | ✅ |
-| 연결 풀 | `std::shared_ptr<connection_pool>` | 자동 | ✅ |
+| 데이터베이스 백엔드 | `std::unique_ptr<core::database_backend>` | 자동 | ✅ |
+| 연결 풀 | `std::shared_ptr<core::pool::connection_pool>` | 자동 | ✅ |
+| 풀 대여 핸들 | `core::pool::pooled_connection` | RAII | ✅ |
 | 준비된 문장 | `std::shared_ptr<prepared_statement>` | 자동 | ✅ |
-| 쿼리 결과 | `std::shared_ptr<database_result>` | 자동 | ✅ |
-| 연결 래퍼 | `connection_wrapper` | RAII | ✅ |
+| 쿼리 결과 | `std::shared_ptr<core::database_result>` | 자동 | ✅ |
 | 트랜잭션 스코프 | `transaction_guard` | RAII | ✅ |
 
 **메모리 누수 탐지**:
@@ -329,12 +329,12 @@ All heap blocks were freed -- no leaks are possible
 
 상세 성능 데이터는 [BENCHMARKS.md](BENCHMARKS.md) / [BENCHMARKS.kr.md](BENCHMARKS.kr.md) 참조.
 
-**핵심 메트릭**:
-- 연결 풀: 77ns 획득, 1.16M+ ops/s
-- PostgreSQL: 1.2ms 단순 SELECT, 5,000 TPS
-- SQLite: 0.8ms 단순 SELECT (WAL 모드)
-- MongoDB: 2.1ms insertOne
-- Redis: 0.3ms GET/SET
+**핵심 메트릭** (`v2.2.0` Apple M1 Release 기준선):
+- 커넥션 풀 (`noop_backend`): 중앙값 0.04 us 핫 획득, 3.08M acq/s (10T)
+- `async_executor` (`typed_future_job`, 1w): 5.19M tasks/s
+- SQLite (`:memory:`): 0.68-0.71 us `select_prepared` (10k행), 12,208-13,019 WAL tx/s (10T)
+- PostgreSQL (참조 목표): 1.2ms 단순 SELECT, 5,000 TPS
+- Redis (참조 목표): 0.3ms GET/SET
 
 ---
 

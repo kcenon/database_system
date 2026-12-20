@@ -1,8 +1,8 @@
 ---
-doc_id: "DBS-FEAT-002-BACKENDS"
+doc_id: "DBS-FEAT-003"
 doc_title: "Database System Features - Backends"
-doc_version: "1.0.0"
-doc_date: "2026-04-04"
+doc_version: "2.0.0"
+doc_date: "2026-12-20"
 doc_status: "Released"
 project: "database_system"
 category: "FEAT"
@@ -14,8 +14,8 @@ category: "FEAT"
 
 > **See also**: [ADAPTER_PATTERNS.md](ADAPTER_PATTERNS.md) — the adapter pattern used to keep backend integration decoupled from optional dependencies.
 
-**Last Updated**: 2026-04-15
-**Version**: 0.4.1.0
+**Last Updated**: 2026-12-20
+**Version**: 2.0.0
 
 This document provides comprehensive details on all supported database backends: PostgreSQL, SQLite, MongoDB, and Redis.
 
@@ -38,7 +38,7 @@ The database_system provides unified access to multiple database backends with c
 ### PostgreSQL Backend
 
 **Status**: Full Support
-**Implementation**: `postgres_manager.h/cpp`
+**Implementation**: `include/kcenon/database/backends/postgresql_backend.h` (`backends::postgresql_backend`)
 
 **Features**:
 - JSONB data type support with advanced queries
@@ -100,7 +100,7 @@ auto cte_result = db.create_query_builder(database_types::postgres)
 ### SQLite Backend
 
 **Status**: Full Support
-**Implementation**: `sqlite/sqlite_manager.h/cpp`
+**Implementation**: `include/kcenon/database/backends/sqlite_backend.h` (`backends::sqlite_backend`)
 
 **Features**:
 - WAL (Write-Ahead Logging) mode for concurrency
@@ -133,9 +133,11 @@ auto fts_result = db.create_query_builder(database_types::sqlite)
     .where("documents_fts MATCH 'database AND performance'")
     .execute(&db);
 
-// In-memory database
-auto mem_db = std::make_shared<sqlite_manager>();
-mem_db->connect(":memory:");
+// In-memory database via backend_registry
+auto mem_db = kcenon::database::core::backend_registry::instance().create("sqlite");
+kcenon::database::core::connection_config mem_cfg;
+mem_cfg.database = ":memory:";
+mem_db->initialize(mem_cfg);
 
 // JSON operations (JSON1 extension)
 auto json_result = db.create_query_builder(database_types::sqlite)
@@ -156,7 +158,7 @@ auto json_result = db.create_query_builder(database_types::sqlite)
 ### MongoDB Backend
 
 **Status**: Experimental (disabled by default)
-**Implementation**: `mongodb/mongodb_manager.h/cpp`
+**Implementation**: `include/kcenon/database/backends/mongodb_backend.h` (`backends::mongodb_backend`)
 
 > **Experimental**: MongoDB support is functional but experimental. Enable with `USE_MONGODB=ON` CMake option.
 
@@ -219,7 +221,7 @@ stream->on_change([](const change_event& event) {
 ### Redis Backend
 
 **Status**: Experimental (disabled by default)
-**Implementation**: `redis/redis_manager.h/cpp`
+**Implementation**: `include/kcenon/database/backends/redis_backend.h` (`backends::redis_backend`)
 
 > **Experimental**: Redis support is functional but experimental. Enable with `USE_REDIS=ON` CMake option.
 
@@ -298,4 +300,4 @@ auto stream_result = db.create_query_builder(database_types::redis)
 
 ---
 
-**Last Updated**: 2026-02-08
+**Last Updated**: 2026-12-20

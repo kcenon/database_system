@@ -12,10 +12,8 @@ category: "PROJ"
 
 > **SSOT**: This document is the single source of truth for **Database System Project Structure**.
 
-> **See also**: [advanced/STRUCTURE.md](advanced/STRUCTURE.md) — implementation-detail companion (deferred).
-
-**Last Updated**: 2026-04-15
-**Version**: 0.3.1.0
+**Last Updated**: 2026-12-20
+**Version**: 2.0.0
 
 This document provides a comprehensive guide to the database_system directory organization, module descriptions, and build configuration.
 

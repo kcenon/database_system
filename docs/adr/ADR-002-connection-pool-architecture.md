@@ -1,23 +1,23 @@
 ---
 doc_id: "DBS-ADR-002"
 doc_title: "ADR-002: Connection Pool Architecture"
-doc_version: "1.1.0"
-doc_date: "2026-04-15"
-doc_status: "Superseded"
+doc_version: "2.0.0"
+doc_date: "2026-12-20"
+doc_status: "Accepted"
 project: "database_system"
 category: "ADR"
 ---
 
 # ADR-002: Connection Pool Architecture
 
-> **SUPERSEDED (Phase 4.3, 2025-12-09)**: The local connection pool described in this ADR has been **removed**. Production pooling is now handled server-side via ProxyMode / `database_server` middleware. This ADR is retained for historical context only. See [CHANGELOG](../CHANGELOG.md) and the discussion in [README](../../README.md#overview). <!-- TODO: ADR-003 superseding this decision -->
+> **UPDATED (`#568`, v2.0.0)**: After the temporary Phase 4.3 removal in anticipation of `ProxyMode` (which remains stub-only), local thread-safe connection pooling was implemented in `include/kcenon/database/core/connection_pool.h` and `src/core/connection_pool.cpp` as `kcenon::database::core::pool::connection_pool` (`pool::connection_pool::create()` + RAII `pooled_connection` lease). See [docs/advanced/POOLING.md](../advanced/POOLING.md) for current usage and [CHANGELOG](../../CHANGELOG.md) for history.
 
-> **SSOT**: This document is the single source of truth for **ADR-002: Connection Pool Architecture** (historical).
+> **SSOT**: This document is the single source of truth for **ADR-002: Connection Pool Architecture**.
 
 | Field | Value |
 |-------|-------|
-| Status | Superseded (Phase 4.3, 2025-12-09) |
-| Date | 2025-04-01 |
+| Status | Accepted (re-implemented in `#568` via `core::pool::connection_pool`) |
+| Date | 2025-04-01 (updated 2026-12-20) |
 | Decision Makers | kcenon ecosystem maintainers |
 
 ## Context
@@ -36,28 +36,35 @@ database_system needs connection management that:
 ## Decision
 
 **Implement a thread-safe connection pool with RAII-based connection leasing**
-integrated into the `unified_database_system`.
+for `database_backend` instances (`kcenon::database::core::pool::connection_pool` in `#568`; explicit wiring into `unified_database_system` is tracked separately).
 
-Design:
-1. **Pool management** — Pre-allocates a configurable number of connections
-   (`min_connections`) and grows up to `max_connections` on demand.
-2. **RAII leasing** — `pool_connection` guard object that returns the connection
-   to the pool on destruction, preventing connection leaks.
-3. **Health checking** — Periodic validation of idle connections; stale
-   connections are replaced transparently.
-4. **Backpressure** — When all connections are in use, callers block with a
-   configurable timeout, returning an error `Result` on timeout.
+Design (`<kcenon/database/core/connection_pool.h>`):
+1. **Pool management** — Pre-warms `min_size` connections in `pool::connection_pool::create()` and grows lazily up to `max_size` on demand.
+2. **RAII leasing** — Move-only `pooled_connection` guard that returns the backend to the LIFO idle queue on destruction, preventing leaks.
+3. **Health checking** — Optional `validate_on_acquire` check (default `backend.is_initialized()`) and `pooled_connection::mark_broken()`; broken or invalid backends are discarded and replaced.
+4. **Backpressure** — When all connections are active, `acquire()` blocks up to `acquire_timeout`, returning `error_code::timeout` on expiry.
 
 ```cpp
-auto db = unified_database_system::builder()
-    .backend("postgresql")
-    .min_connections(4)
-    .max_connections(16)
-    .idle_timeout(std::chrono::minutes(5))
-    .build();
+using namespace kcenon::database::core;
 
-// Connection automatically leased from pool, returned on scope exit
-auto result = db->query("SELECT ...");
+pool::pool_config cfg;
+cfg.min_size = 2;
+cfg.max_size = 16;
+cfg.acquire_timeout = std::chrono::seconds(5);
+
+auto pool = pool::connection_pool::create(
+    cfg,
+    [db_cfg]() -> std::unique_ptr<database_backend> {
+        auto backend = backend_registry::instance().create("postgresql");
+        if (!backend || backend->initialize(db_cfg).is_err()) {
+            return nullptr;
+        }
+        return backend;
+    });
+
+if (auto lease = pool->acquire(); lease.is_ok()) {
+    auto result = lease.value()->select_query("SELECT 1");
+} // Connection automatically returned to pool on scope exit
 ```
 
 ## Alternatives Considered

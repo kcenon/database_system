@@ -1,3 +1,5 @@
+> **Deprecated / Archived**: Redirect stub superseded by [docs/BENCHMARKS.md](../../BENCHMARKS.md) and [docs/performance/BASELINE.md](../../performance/BASELINE.md).
+
 <!-- SSOT-REDIRECT: canonical document is docs/BENCHMARKS.md. This duplicate mirror was collapsed into a redirect stub per #592 to enforce a single source of truth. -->
 ---
 doc_id: "DBS-PERF-006"

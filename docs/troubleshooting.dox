@@ -16,11 +16,11 @@ The driver could not reach the database host or the credentials were
 rejected. Check, in order:
 
 1. **Is the server running?** @c pg_isready -h @c localhost,
-   @c systemctl @c status @c mysql, @c mongo --eval @c "db.runCommand('ping')".
+   @c redis-cli @c ping, @c mongosh --eval @c "db.runCommand('ping')".
 2. **Is the host/port correct?** Compare your connection string against
    the server's bind address.
 3. **Are the credentials valid?** Try the same connection string with
-   the native CLI (@c psql, @c mysql, @c mongosh).
+   the native CLI (@c psql, @c redis-cli, @c mongosh).
 4. **Is the backend compiled in?** @c set_mode() returns @c false if the
    backend was not built. Re-run CMake with @c -DUSE_POSTGRESQL=ON or the
    equivalent flag for your backend.
@@ -162,8 +162,8 @@ being spent.
 
 Your migration script and the live schema are out of sync. To recover:
 
-1. Inspect the schema (@c "\\d @c users" in psql, @c DESCRIBE @c users
-   in MySQL, @c db.users.findOne() in mongosh).
+1. Inspect the schema (@c "\\d @c users" in psql, @c ".schema @c users"
+   in sqlite3, @c db.users.findOne() in mongosh).
 2. Compare against the migration that should have produced it.
 3. Either re-run the missing migration or write a corrective migration
    that brings the live schema back in line.
@@ -171,15 +171,13 @@ Your migration script and the live schema are out of sync. To recover:
    prefer @c CREATE @c TABLE @c IF @c NOT @c EXISTS so the script remains
    idempotent.
 
-@subsection ts_migrate_dialect Symptom: works on PostgreSQL, fails on MySQL or SQLite
+@subsection ts_migrate_dialect Symptom: works on PostgreSQL, fails on SQLite
 
 The DDL is using a dialect-specific feature. Examples:
 
 - @c JSONB exists only in PostgreSQL.
-- @c SERIAL is PostgreSQL-only; use @c BIGSERIAL or per-backend
-  auto-increment.
-- @c "CREATE @c INDEX @c IF @c NOT @c EXISTS" is supported by SQLite and
-  PostgreSQL but not by older MySQL versions.
+- @c SERIAL is PostgreSQL-only; use @c INTEGER @c PRIMARY @c KEY @c AUTOINCREMENT on SQLite.
+- @c "CREATE @c INDEX @c IF @c NOT @c EXISTS" is supported by SQLite and PostgreSQL.
 
 When you want a single script to run everywhere, drive the schema from
 the ORM (@c create_table_sql) so the dialect translation happens

@@ -72,22 +72,10 @@ database_system (Tier 3)
 
 ### Pattern Components
 
-```
-┌─────────────────────────────────────────────────────────────┐
-│                      Adapter Class                          │
-│  (monitoring_adapter, thread_adapter, logger_adapter)       │
-├─────────────────────────────────────────────────────────────┤
-│                    Factory Method                           │
-│              create_backend(config, type)                   │
-├─────────────────────────────────────────────────────────────┤
-│               Abstract Backend Interface                    │
-│  (monitoring_backend, thread_backend, logger_backend)       │
-├──────────────┬──────────────┬──────────────┬───────────────┤
-│    System    │   Fallback   │     Null     │   (Future)    │
-│   Backend    │   Backend    │   Backend    │   Backends    │
-│ (optional)   │  (default)   │  (testing)   │               │
-└──────────────┴──────────────┴──────────────┴───────────────┘
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/diagrams/adapter-factory-pattern-dark.svg">
+  <img src="assets/diagrams/adapter-factory-pattern.svg" alt="Adapter and Backend Factory Pattern">
+</picture>
 
 ### Backend Types
 

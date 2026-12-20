@@ -1,3 +1,13 @@
+---
+doc_id: "DBS-GUID-024"
+doc_title: "Getting Started with database_system"
+doc_version: "2.0.0"
+doc_date: "2026-12-20"
+doc_status: "Released"
+project: "database_system"
+category: "GUID"
+---
+
 # Getting Started with database_system
 
 A step-by-step guide to integrating `database_system` into your C++ project,

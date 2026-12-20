@@ -201,7 +201,7 @@ void transfer_credits(std::shared_ptr<database_manager> mgr,
 @section qs_next Next Steps
 
 - @ref tutorial_orm — Map C++ classes to tables with the ORM macros
-- @ref tutorial_backends — Choose between SQLite, PostgreSQL, MySQL, MongoDB
+- @ref tutorial_backends — Choose between SQLite, PostgreSQL, MongoDB, and Redis
 - @ref faq — Frequently asked questions
 - @ref troubleshooting — Diagnose connection, transaction, and query problems
 - @ref basic_connection.cpp — Full runnable example

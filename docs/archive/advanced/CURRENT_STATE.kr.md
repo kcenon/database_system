@@ -3,10 +3,12 @@ doc_id: "DBS-GUID-006"
 doc_title: "시스템 현재 상태 - Phase 0 베이스라인"
 doc_version: "1.0.0"
 doc_date: "2026-04-04"
-doc_status: "Released"
+doc_status: "Deprecated"
 project: "database_system"
 category: "GUID"
 ---
+
+> **Deprecated / Archived**: Historical Phase 0 baseline snapshot superseded by [docs/BACKENDS.md](../../BACKENDS.md) and [README.kr.md](../../../README.kr.md).
 
 # 시스템 현재 상태 - Phase 0 베이스라인
 

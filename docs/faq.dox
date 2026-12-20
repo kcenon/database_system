@@ -17,7 +17,6 @@ It depends on the deployment shape and the workload:
 | Embedded app, CLI tool, single-user desktop | **SQLite** — zero-configuration, file-based |
 | Unit tests for code that talks to a database | **SQLite** (`:memory:`) |
 | Web/server OLTP, JSON-heavy workloads, analytics | **PostgreSQL** — most feature-complete |
-| Existing MySQL infrastructure | **MySQL** — drop-in via the MySQL backend |
 | Document-shaped or schemaless data | **MongoDB** (experimental) |
 | Cache-style key/value lookups | **Redis** (experimental) |
 
@@ -26,20 +25,15 @@ the safest default for tests and embedded scenarios.
 
 @section faq_pooling How do I configure connection pooling?
 
-Local in-process connection pooling was removed in Phase 4.3 to make room
-for the upcoming proxy mode. Today there are two practical options:
+In-process thread-safe connection pooling is provided by
+@c kcenon::database::core::pool::connection_pool in
+@c <kcenon/database/core/connection_pool.h> (created via
+@c pool::connection_pool::create()). It manages bounded @c database_backend
+instances with move-only @c pooled_connection RAII leases, optional
+acquisition validation, and timeout backpressure.
 
-1. **Driver-level pooling** — All supported drivers (libpqxx, MySQL
-   connector, mongo-cxx-driver) provide their own pool / session manager.
-   Configure the pool size through the connection string or driver
-   options, then let @c database_manager open one logical handle per
-   request.
-2. **Wait for proxy mode** — A future @c database_server process will
-   centralise pooling and expose it through the same client API. The
-   client code does not change.
-
-For high-throughput services, treat the @c database_manager as a
-short-lived facade and rely on the driver pool underneath.
+You can also configure driver-level options in connection strings when using
+@c database_manager directly. Server-side @c ProxyMode remains a stub.
 
 @section faq_isolation What about transaction isolation levels?
 
@@ -49,8 +43,6 @@ backend default isolation level:
 
 - **PostgreSQL**: @c READ @c COMMITTED by default; raise per-transaction
   with @c "BEGIN @c TRANSACTION @c ISOLATION @c LEVEL @c SERIALIZABLE".
-- **MySQL (InnoDB)**: @c REPEATABLE @c READ by default; change with
-  @c "SET @c TRANSACTION @c ISOLATION @c LEVEL @c READ @c COMMITTED".
 - **SQLite**: serialised single-writer; use @c "BEGIN @c IMMEDIATE" to
   acquire the write lock up front and avoid @c SQLITE_BUSY surprises.
 - **MongoDB**: per-document atomicity, with multi-document transactions
@@ -116,13 +108,16 @@ backends.
 
 @section faq_async How do async operations work?
 
-The @c database/async/ module exposes asynchronous wrappers built on
-Asio. They run blocking driver calls on a worker pool and return
-@c std::future-style handles, so you can integrate database calls with
-the rest of an Asio-based application without spawning ad-hoc threads.
+The @c <kcenon/database/async/async_operations.h> module exposes
+@c async_executor and @c async_database. When built with
+@c KCENON_WITH_THREAD_SYSTEM=ON, @c async_executor dispatches tasks via
+@c kcenon::thread::thread_pool (@c typed_future_job); otherwise it falls back
+to an internal @c std::thread worker pool and returns @c std::future or
+@c async_result<T> handles (plus optional C++20 @c database_awaitable<T>
+coroutines).
 
-If you already have a thread pool from @c thread_system, hand it to the
-async layer rather than letting it create its own.
+If you already have a @c thread_context from @c thread_system, pass it to
+@c async_executor so logging and monitoring integrate directly.
 
 @section faq_recovery How should I handle errors and recovery?
 
@@ -146,7 +141,7 @@ There are three common shapes; pick the one that matches your isolation
 requirements:
 
 1. **Schema per tenant** — Each tenant gets its own schema (PostgreSQL)
-   or database (MySQL/MongoDB). Switch by setting the schema/search_path
+   or database (MongoDB). Switch by setting the schema/search_path
    on connection. Strongest isolation, biggest operational cost.
 2. **Database per tenant** — Open a separate @c database_manager per
    tenant. Use the upcoming proxy mode to share connections.

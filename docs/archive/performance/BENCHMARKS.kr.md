@@ -3,10 +3,12 @@ doc_id: "DBS-PERF-005"
 doc_title: "Database System 성능 벤치마크"
 doc_version: "1.0.0"
 doc_date: "2026-04-04"
-doc_status: "Released"
+doc_status: "Deprecated"
 project: "database_system"
 category: "PERF"
 ---
+
+> **Deprecated / Archived**: Historical benchmark mirror superseded by [docs/BENCHMARKS.kr.md](../../BENCHMARKS.kr.md) and [docs/performance/BASELINE.kr.md](../../performance/BASELINE.kr.md).
 
 # Database System 성능 벤치마크
 

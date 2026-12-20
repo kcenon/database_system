@@ -1,7 +1,7 @@
 ---
 doc_id: "DBS-PERF-004"
 doc_title: "Database System - Performance Baseline Metrics"
-doc_version: "2.1.0"
+doc_version: "2.2.0"
 doc_date: "2026-12-20"
 doc_status: "Released"
 project: "database_system"
@@ -14,10 +14,10 @@ category: "PERF"
 
 **English** | [Korean](BASELINE.kr.md)
 
-**Document Version**: 2.1
+**Document Version**: 2.2
 **Date**: 2026-12-20
-**Phase**: Tier 3 Optimizations (#662, #663, #664)
-**Status**: Baseline and Tier 3 Measurements Established
+**Phase**: Tier 3 Optimizations (#662, #663, #664) and Tier 1/2 Dependency Refresh (`thread_system` `1e025c97`, `logger_system` `aa67751`)
+**Status**: Baseline, Tier 3, and Post-`thread_system` P0-P3 Measurements Established
 
 ---
 
@@ -74,6 +74,64 @@ Measured with `database_benchmarks` (`--benchmark_repetitions=5 --benchmark_min_
 | `SQLiteBenchFixture/SQLite_TransactionCommit` | 2,551.44 ns | 2,339.83 ns | -8.29% | 1.09x |
 | `SQLiteBenchFixture/SQLite_BatchInsert/1000` | 2,230,289.86 ns | 2,123,722.82 ns | -4.78% | 1.05x |
 | `SQLiteBenchFixture/SQLite_SelectThroughput` | 565,233.79 ns | 549,051.73 ns | -2.86% | 1.03x |
+
+---
+
+## Post-`thread_system` P0-P3 (`1e025c97`) / Tier 2 Refresh
+
+Re-validated on 2026-12-20 against updated sibling dependencies (`common_system` `31978e9`, `thread_system` `1e025c97`, `container_system` `6d315e3`, `logger_system` `aa67751`) in Release (`-O3 -DNDEBUG`) on Apple M1:
+
+- **Core synchronous DAL, query builders, monitoring, and `connection_pool`**: Performance remains within normal run-to-run variance relative to `aa06bac` because core synchronous execution and `connection_pool` do not route through `thread_system::thread_pool`, `thread_adapter` uses `fallback_thread_backend` (`std::thread`), and `common_logger_backend` dispatches indirectly via `common_system::GlobalLoggerRegistry` (applications registering `logger_system` `aa67751` benefit automatically).
+- **`async_executor` (`USE_THREAD_SYSTEM=ON` against `thread_system` `1e025c97`)**: Upgraded `async_executor::submit()` from `std::make_shared<std::packaged_task>` + `lambda_job` (with `thread_worker(..., use_time_tag=true)`) to `kcenon::thread::typed_future_job` (single heap allocation embedding the callable and `std::promise<R>`), enabled `use_time_tag` only when `context.monitoring() != nullptr`, added graceful queue/metrics drain in `shutdown()`, and propagated `USE_STD_JTHREAD` + `KCENON_HAS_COMMON_EXECUTOR=1` in standalone header discovery (`src/CMakeLists.txt`). Public `lambda_job` and `typed_thread_pool_type` APIs remain preserved.
+
+### Core Benchmark Re-Measurement (`aa06bac` -> Post-P3 Refresh, Medians)
+
+Measured with `database_benchmarks` (`--benchmark_repetitions=5 --benchmark_min_time=0.1s`) and `database_benchmark_tests` (`--benchmark_repetitions=3 --benchmark_min_time=0.05s`):
+
+| Benchmark | Prior `aa06bac` Median | Post-P3 Refresh Median | Delta |
+|-----------|-----------------------:|-----------------------:|------:|
+| `BM_QueryMetricsRecording` | 31.28 ns | 32.09 ns | +2.60% |
+| `SQLiteBenchFixture/SQLite_SingleSelect` | 692.29 ns | 686.48 ns | -0.84% |
+| `BM_QueryBuilder_Join` | 283.83 ns | 293.06 ns | +3.25% |
+| `BM_QueryBuilder_SelectComplex` | 350.09 ns | 357.80 ns | +2.20% |
+| `BM_QueryBuilder_SelectWithWhere` | 182.77 ns | 184.69 ns | +1.05% |
+| `BM_Database_BatchQueries/1000` | 157,171.28 ns | 160,503.00 ns | +2.12% |
+| `BM_Database_BatchQueries/100` | 15,706.08 ns | 15,902.01 ns | +1.25% |
+| `BM_QueryBuilder_SelectSimple` | 140.31 ns | 141.14 ns | +0.59% |
+| `BM_SQLQueryBuilding` | 66.11 ns | 69.48 ns | +5.09% |
+| `BM_IntegratedSystemPerformance` | 13,748.48 ns | 13,677.21 ns | -0.52% |
+| `SQLiteBenchFixture/SQLite_TransactionCommit` | 2,341.34 ns | 2,355.46 ns | +0.60% |
+| `SQLiteBenchFixture/SQLite_BatchInsert/1000` | 2,107,671.15 ns | 2,086,998.10 ns | -0.98% |
+| `SQLiteBenchFixture/SQLite_SelectThroughput` | 543,984.89 ns | 551,211.32 ns | +1.33% |
+
+### Connection Pool and SQLite Micro-Harness Refresh (3-Run Medians)
+
+| Metric | Mean | Median | P99 / Avg | Notes |
+|--------|-----:|-------:|----------:|-------|
+| Pool acquire (hot, validated, `noop_backend`) | 0.06 us | 0.04 us | 0.08 us (p99) | `pool_size = 10` |
+| Pool throughput (10 threads, `noop_backend`) | 3,077,594 acq/s | N/A | 1.65 us (avg) | 10 concurrent threads |
+| Connection lifecycle (SQLite `:memory:`, `SELECT 1`) | 0.32 us | N/A | N/A | 0.05 acq + 0.24 query + 0.03 rel |
+| SQLite `select_prepared` by PK (10k rows) | 0.70 us | 0.71 us | 0.75 us (p99) | 3.68x vs unprepared (2.56 us mean) |
+| SQLite bulk INSERT (1K in Tx) | 602.91 us | 602.31 us | 613.57 us (p99) | Prepared inside transaction |
+| SQLite WAL concurrent Tx (10 threads, NORMAL) | 12,208 tx/s | N/A | 0.35 ms (avg) | File-backed WAL pool (`pool_size = 10`) |
+
+### `async_executor` Throughput Against `thread_system` `1e025c97` (9-Round Interleaved Medians)
+
+Measured in Release (`-O3 -DNDEBUG`) with `50,000`-task batches and `5,000`-iteration single round-trip latency against `thread_system` `1e025c97`:
+
+| Workers | `lambda_job` + `packaged_task` (`time_tag=on`) | `make_callable_job` + `packaged_task` | `typed_future_job` (`time_tag=off`) | Speedup (`typed_future_job` vs `lambda_job`) | Single Round-Trip (`lambda_job` -> `typed_future_job`) |
+|--------:|-----------------------------------------------:|--------------------------------------:|------------------------------------:|---------------------------------------------:|--------------------------------------------------------:|
+| 1 | 3,629,995 tasks/s | 4,235,164 tasks/s (1.17x) | 5,189,616 tasks/s | 1.43x (+42.96%) | 4,542.91 ns -> 4,427.89 ns (1.03x) |
+| 4 | 3,087,118 tasks/s | 3,386,951 tasks/s (1.10x) | 3,959,638 tasks/s | 1.28x (+28.26%) | 4,253.07 ns -> 4,159.98 ns (1.02x) |
+| 8 | 2,832,881 tasks/s | 3,078,328 tasks/s (1.09x) | 3,497,451 tasks/s | 1.23x (+23.46%) | 4,522.76 ns -> 4,133.43 ns (1.09x) |
+
+End-to-end `async_executor` (`USE_THREAD_SYSTEM=ON` with `typed_future_job`) vs `std::thread` fallback (`USE_THREAD_SYSTEM=OFF`, 5-round medians of `20,000` tasks, plus `2,000` `async_database::select_async` SQLite `:memory:` queries):
+
+| Workers | `async_executor` (`USE_THREAD_SYSTEM`) | `async_executor` (`std::thread` fallback) | Speedup vs Fallback | `async_database::select_async` (`USE_THREAD_SYSTEM`) |
+|--------:|---------------------------------------:|------------------------------------------:|--------------------:|-----------------------------------------------------:|
+| 1 | 5,203,478 tasks/s | 3,976,440 tasks/s | 1.31x | 5.53 us/op |
+| 4 | 3,646,835 tasks/s | 2,477,829 tasks/s | 1.47x | 6.10 us/op |
+| 8 | 3,323,616 tasks/s | 1,449,954 tasks/s | 2.29x | 6.20 us/op |
 
 ---
 
@@ -392,6 +450,7 @@ The `benchmarks.yml` and `performance-regression.yml` workflows run benchmarks a
 | 2025-10-07 | 1.0 | Initial baseline document created | N/A | Initial setup |
 | 2025-10-09 | 2.0 | Consolidated from benchmarks/ and docs/performance/ | Single source of truth | kcenon |
 | 2026-12-20 | 2.1 | Measured and populated all missing metrics for `origin/main` and Tier 3 `HEAD` (#662, #663, #664) | Full baseline coverage; up to 281x metrics / 3.60x prepared speedup | kcenon |
+| 2026-12-20 | 2.2 | Refreshed against `thread_system` P0-P3 (`1e025c97`) and `logger_system` (`aa67751`); upgraded `async_executor::submit()` to `typed_future_job`, aligned standalone `USE_STD_JTHREAD` ABI, and added graceful queue drain on `shutdown()` | Core SQLite/pool steady within jitter; up to 1.43x `async_executor` dispatch speedup and 2.29x vs fallback at 8 workers | kcenon |
 
 ---
 

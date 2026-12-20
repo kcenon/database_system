@@ -27,6 +27,7 @@
 
 #ifdef USE_THREAD_SYSTEM
     #include <kcenon/thread/core/job.h>
+    #include <kcenon/thread/core/future_job.h>
     #include <kcenon/thread/core/thread_worker.h>
     #include <kcenon/thread/interfaces/thread_context.h>
     #include <kcenon/thread/core/error_handling.h>
@@ -340,9 +341,10 @@ namespace kcenon::database::async
 			: pool_(std::make_shared<thread_pool_type>("db_async_executor", context))
 			, thread_count_(thread_count)
 		{
+			const bool use_time_tag = (context.monitoring() != nullptr);
 			auto job_queue = pool_->get_job_queue();
 			for (size_t i = 0; i < thread_count_; ++i) {
-				auto worker = std::make_unique<kcenon::thread::thread_worker>(true, context);
+				auto worker = std::make_unique<kcenon::thread::thread_worker>(use_time_tag, context);
 				worker->set_job_queue(job_queue);
 
 				auto add_result = pool_->enqueue(std::move(worker));
@@ -397,24 +399,37 @@ namespace kcenon::database::async
 			using return_type = std::invoke_result_t<F, Args...>;
 
 #ifdef USE_THREAD_SYSTEM
-			auto task = std::make_shared<std::packaged_task<return_type()>>(
-				std::bind(std::forward<F>(func), std::forward<Args>(args)...)
-			);
-
-			auto future = task->get_future();
-
-			auto job = std::make_unique<lambda_job>(
-				[task]() { (*task)(); },
-				"async_task"
-			);
-
-			auto result = pool_->enqueue(std::move(job));
-			if (result.is_err()) {
-				throw std::runtime_error("Failed to enqueue job: " +
-					result.error().message);
+			if (shutdown_requested_.load(std::memory_order_acquire)) {
+				throw std::runtime_error("Cannot submit task to stopped executor");
 			}
 
-			return future;
+			auto enqueue_future_job = [this](auto job) -> std::future<return_type> {
+				auto future = job->get_future();
+				auto result = pool_->enqueue(std::move(job));
+				if (result.is_err()) {
+					throw std::runtime_error("Failed to enqueue job: " +
+						result.error().message);
+				}
+				return future;
+			};
+
+			if constexpr (sizeof...(Args) == 0) {
+				auto job = std::make_unique<
+					kcenon::thread::typed_future_job<std::decay_t<F>, return_type>>(
+					std::forward<F>(func),
+					"async_task"
+				);
+				return enqueue_future_job(std::move(job));
+			} else {
+				auto bound = std::bind(std::forward<F>(func), std::forward<Args>(args)...);
+				using bound_t = std::decay_t<decltype(bound)>;
+				auto job = std::make_unique<
+					kcenon::thread::typed_future_job<bound_t, return_type>>(
+					std::move(bound),
+					"async_task"
+				);
+				return enqueue_future_job(std::move(job));
+			}
 #else
 			auto task = std::make_shared<std::packaged_task<return_type()>>(
 				std::bind(std::forward<F>(func), std::forward<Args>(args)...)
@@ -440,8 +455,11 @@ namespace kcenon::database::async
 		 */
 		void shutdown() {
 #ifdef USE_THREAD_SYSTEM
-			if (pool_) {
-				pool_->stop(false);
+			if (!shutdown_requested_.exchange(true, std::memory_order_acq_rel)) {
+				if (pool_) {
+					wait_for_completion();
+					pool_->stop(false);
+				}
 			}
 #else
 			{
@@ -464,9 +482,17 @@ namespace kcenon::database::async
 		 */
 		void wait_for_completion() {
 #ifdef USE_THREAD_SYSTEM
-			if (pool_) {
-				while (pool_->get_job_queue()->size() > 0) {
-					std::this_thread::sleep_for(std::chrono::milliseconds(10));
+			if (pool_ && pool_->is_running() && thread_count_ > 0) {
+				const auto& metrics = pool_->metrics();
+				std::size_t spins = 0;
+				while (pool_->get_job_queue()->size() > 0 ||
+				       (metrics.tasks_executed() + metrics.tasks_failed()) < metrics.tasks_enqueued()) {
+					if (spins < 64) {
+						++spins;
+						std::this_thread::yield();
+					} else {
+						std::this_thread::sleep_for(std::chrono::microseconds(100));
+					}
 				}
 			}
 #else
@@ -515,6 +541,7 @@ namespace kcenon::database::async
 #ifdef USE_THREAD_SYSTEM
 		std::shared_ptr<thread_pool_type> pool_;
 		size_t thread_count_;
+		std::atomic<bool> shutdown_requested_{false};
 #else
 		void worker_thread() {
 			while (true) {

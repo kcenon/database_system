@@ -13,10 +13,12 @@
  *   Sub-issue #375: stream_processor
  */
 
-// Force std::thread fallback for unit testing — avoids external thread_system
-// library dependency while testing the same public API.
+// Force std::thread fallback for unit testing unless explicitly compiled
+// against the external thread_system library target.
+#if !defined(DATABASE_TEST_WITH_THREAD_SYSTEM)
 #ifdef USE_THREAD_SYSTEM
 #undef USE_THREAD_SYSTEM
+#endif
 #endif
 
 #include <gtest/gtest.h>
@@ -263,7 +265,11 @@ TEST_F(AsyncExecutorTest, ConstructsWithDefaultThreadCount) {
 }
 
 TEST_F(AsyncExecutorTest, IsNotUsingThreadSystem) {
+#ifdef DATABASE_TEST_WITH_THREAD_SYSTEM
+	EXPECT_TRUE(executor_->is_using_thread_system());
+#else
 	EXPECT_FALSE(executor_->is_using_thread_system());
+#endif
 }
 
 // -- submit() --
@@ -349,6 +355,87 @@ TEST_F(AsyncExecutorTest, ThreadCountReturnsConfigured) {
 	EXPECT_EQ(exec4.thread_count(), 4u);
 	exec4.shutdown();
 }
+
+TEST_F(AsyncExecutorTest, SubmitMoveOnlyCallable) {
+	auto payload = std::make_unique<int>(123);
+	auto future = executor_->submit([p = std::move(payload)]() {
+		return *p + 1;
+	});
+	EXPECT_EQ(future.get(), 124);
+}
+
+TEST_F(AsyncExecutorTest, SubmitVoidCallableAndException) {
+	std::atomic<bool> ran{false};
+	auto ok_future = executor_->submit([&ran]() {
+		ran.store(true, std::memory_order_release);
+	});
+	ok_future.get();
+	EXPECT_TRUE(ran.load(std::memory_order_acquire));
+
+	auto err_future = executor_->submit([]() -> void {
+		throw std::runtime_error("void_task_failed");
+	});
+	EXPECT_THROW(err_future.get(), std::runtime_error);
+}
+
+TEST_F(AsyncExecutorTest, SubmitWithReferenceWrapperArg) {
+	int value = 10;
+	auto future = executor_->submit([](int& target, int delta) {
+		target += delta;
+		return target;
+	}, std::ref(value), 32);
+	EXPECT_EQ(future.get(), 42);
+	EXPECT_EQ(value, 42);
+}
+
+TEST_F(AsyncExecutorTest, ConcurrentMultiProducerSubmit) {
+	constexpr int kProducers = 4;
+	constexpr int kTasksPerProducer = 250;
+	std::atomic<int> total{0};
+
+	std::vector<std::thread> producers;
+	producers.reserve(kProducers);
+	for (int p = 0; p < kProducers; ++p) {
+		producers.emplace_back([this, &total, p]() {
+			std::vector<std::future<int>> futures;
+			futures.reserve(kTasksPerProducer);
+			for (int i = 0; i < kTasksPerProducer; ++i) {
+				futures.push_back(executor_->submit([p, i]() {
+					return p * 1000 + i;
+				}));
+			}
+			int local_sum = 0;
+			for (auto& f : futures) {
+				local_sum += f.get();
+			}
+			if (local_sum > 0) {
+				total.fetch_add(kTasksPerProducer, std::memory_order_relaxed);
+			}
+		});
+	}
+
+	for (auto& t : producers) {
+		t.join();
+	}
+	EXPECT_EQ(total.load(std::memory_order_acquire), kProducers * kTasksPerProducer);
+}
+
+#ifdef DATABASE_TEST_WITH_THREAD_SYSTEM
+TEST_F(AsyncExecutorTest, LambdaJobCompatibility) {
+	int ran = 0;
+	lambda_job ok_job([&ran]() { ran = 7; }, "compat_ok");
+	auto ok_res = ok_job.do_work();
+	EXPECT_TRUE(ok_res.is_ok());
+	EXPECT_EQ(ran, 7);
+
+	lambda_job err_job([]() {
+		throw std::runtime_error("lambda_boom");
+	}, "compat_err");
+	auto err_res = err_job.do_work();
+	EXPECT_TRUE(err_res.is_err());
+	EXPECT_NE(err_res.error().message.find("lambda_boom"), std::string::npos);
+}
+#endif
 
 //=============================================================================
 // Helper Function Tests

@@ -295,6 +295,23 @@ if(USE_THREAD_SYSTEM)
 
         if(_FOUND_THREAD_INCLUDE)
             target_compile_definitions(${PROJECT_NAME} PUBLIC USE_THREAD_SYSTEM)
+            # Match thread_system's public ABI definitions when consuming headers
+            # directly without an imported thread_system CMake target.
+            include(CheckCXXSourceCompiles)
+            check_cxx_source_compiles("
+                #include <thread>
+                #include <stop_token>
+                int main() {
+                    std::jthread t([](std::stop_token) {});
+                    return 0;
+                }
+            " _DATABASE_THREAD_HAS_STD_JTHREAD)
+            if(_DATABASE_THREAD_HAS_STD_JTHREAD)
+                target_compile_definitions(${PROJECT_NAME} PUBLIC USE_STD_JTHREAD)
+            endif()
+            if(BUILD_WITH_COMMON_SYSTEM)
+                target_compile_definitions(${PROJECT_NAME} PUBLIC KCENON_HAS_COMMON_EXECUTOR=1)
+            endif()
             message(STATUS "Database: thread_system integration enabled")
 
             set(_THREAD_SYSTEM_SOURCE "")

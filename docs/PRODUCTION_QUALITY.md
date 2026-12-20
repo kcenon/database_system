@@ -25,7 +25,7 @@ This document details the production-quality aspects of database_system includin
 - [Executive Summary](#executive-summary)
 - [Enterprise Security](#enterprise-security)
 - [CI/CD Infrastructure](#cicd-infrastructure)
-- [Thread Safety & Concurrency](#thread-safety--concurrency)
+- [Thread Safety and Concurrency](#thread-safety-and-concurrency)
 - [Resource Management (RAII)](#resource-management-raii)
 - [Error Handling](#error-handling)
 - [Testing Coverage](#testing-coverage)
@@ -47,7 +47,7 @@ This document details the production-quality aspects of database_system includin
 | **CI/CD** | A+ | ✅ Automated | Multi-platform, sanitizers, coverage |
 | **Documentation** | A | ✅ Comprehensive | API docs, guides, examples |
 | **Test Coverage** | A | ✅ Extensive | Unit, integration, performance tests |
-| **Performance** | A+ | ✅ Benchmarked | 1.16M+ ops/s, 77ns latency |
+| **Performance** | A+ | ✅ Benchmarked | 3.08M pool acq/s (10T), 5.19M async tasks/s (1w) |
 
 ### Key Production Metrics
 
@@ -381,7 +381,7 @@ jobs:
 
 ---
 
-## Thread Safety & Concurrency
+## Thread Safety and Concurrency
 
 ### Thread Safety Grade: A+
 
@@ -394,37 +394,19 @@ jobs:
 - Atomic operations for statistics
 - RAII for lock management
 
-**Connection Pool Thread Safety**:
+**Connection Pool Thread Safety (`core::pool::connection_pool`)**:
 
 ```cpp
-class connection_pool {
-private:
-    mutable std::mutex pool_mutex_;
-    std::vector<std::shared_ptr<database_base>> available_connections_;
-    std::atomic<size_t> active_count_{0};
-    std::atomic<size_t> total_created_{0};
+#include <kcenon/database/core/connection_pool.h>
+using namespace kcenon::database::core;
 
-public:
-    std::shared_ptr<connection_wrapper> acquire_connection() {
-        std::unique_lock<std::mutex> lock(pool_mutex_);
+// Bounded LIFO pool with private constructor; construct via create()
+auto pool = pool::connection_pool::create(cfg, factory, validator);
 
-        // Wait for available connection
-        pool_cv_.wait(lock, [this]() {
-            return !available_connections_.empty() || can_create_new();
-        });
-
-        // Acquire connection (thread-safe)
-        auto conn = available_connections_.back();
-        available_connections_.pop_back();
-        active_count_.fetch_add(1, std::memory_order_relaxed);
-
-        // Return RAII wrapper (connection returned on destruction)
-        return std::make_shared<connection_wrapper>(
-            conn,
-            [this](auto& c) { this->return_connection(c); }
-        );
-    }
-};
+// Acquire move-only RAII pooled_connection lease (blocks up to acquire_timeout)
+if (auto lease = pool->acquire(); lease.is_ok()) {
+    auto res = lease.value()->select_query("SELECT 1");
+} // Backend returned to idle queue on scope exit (or discarded if mark_broken())
 ```
 
 **Concurrency Test Results**:
@@ -465,43 +447,22 @@ Peak memory usage: 8,850 MB
 
 | Resource Type | RAII Wrapper | Cleanup | Verified |
 |---------------|--------------|---------|----------|
-| Database Connections | `std::shared_ptr<database_base>` | Automatic | ✅ |
-| Connection Pool | `std::shared_ptr<connection_pool>` | Automatic | ✅ |
+| Database Backends | `std::unique_ptr<core::database_backend>` | Automatic | ✅ |
+| Connection Pool | `std::shared_ptr<core::pool::connection_pool>` | Automatic | ✅ |
+| Pooled Lease | `core::pool::pooled_connection` | RAII | ✅ |
 | Prepared Statements | `std::shared_ptr<prepared_statement>` | Automatic | ✅ |
-| Query Results | `std::shared_ptr<database_result>` | Automatic | ✅ |
-| Connection Wrapper | `connection_wrapper` | RAII | ✅ |
+| Query Results | `std::shared_ptr<core::database_result>` | Automatic | ✅ |
 | Transaction Scope | `transaction_guard` | RAII | ✅ |
 
-**Connection Wrapper Example**:
+**RAII Lease Pattern (`pooled_connection`)**:
 ```cpp
-class connection_wrapper {
-public:
-    connection_wrapper(
-        std::shared_ptr<database_base> conn,
-        std::function<void(std::shared_ptr<database_base>&)> return_fn
-    ) : connection_(std::move(conn))
-      , return_function_(std::move(return_fn))
-    {}
-
-    ~connection_wrapper() {
-        if (connection_ && return_function_) {
-            return_function_(connection_);  // Automatic return to pool
-        }
+// Move-only RAII lease handle from <kcenon/database/core/connection_pool.h>
+if (auto lease = pool->acquire(); lease.is_ok()) {
+    auto res = lease.value()->select_query("SELECT 1");
+    if (res.is_err()) {
+        lease.value().mark_broken(); // Discard instead of returning to idle queue
     }
-
-    // Non-copyable, movable
-    connection_wrapper(const connection_wrapper&) = delete;
-    connection_wrapper& operator=(const connection_wrapper&) = delete;
-    connection_wrapper(connection_wrapper&&) = default;
-    connection_wrapper& operator=(connection_wrapper&&) = default;
-
-    database_base* operator->() { return connection_.get(); }
-    database_base& operator*() { return *connection_; }
-
-private:
-    std::shared_ptr<database_base> connection_;
-    std::function<void(std::shared_ptr<database_base>&)> return_function_;
-};
+} // Automatically returned to pool on destruction
 ```
 
 **Memory Leak Detection**:
@@ -630,12 +591,12 @@ if (!commit_result) {
 
 See [BENCHMARKS.md](BENCHMARKS.md) for comprehensive performance data.
 
-**Key Metrics**:
-- Connection Pool: 77ns acquisition, 1.16M+ ops/s
-- PostgreSQL: 1.2ms simple SELECT, 5,000 TPS
-- SQLite: 0.8ms simple SELECT (WAL mode)
-- MongoDB: 2.1ms insertOne
-- Redis: 0.3ms GET/SET
+**Key Metrics** (`v2.2.0` Apple M1 Release baseline):
+- Connection Pool (`noop_backend`): 0.04 us median hot acquire, 3.08M acq/s (10T)
+- `async_executor` (`typed_future_job`, 1w): 5.19M tasks/s
+- SQLite (`:memory:`): 0.68-0.71 us `select_prepared` (10k rows), 12,208-13,019 WAL tx/s (10T)
+- PostgreSQL (reference target): 1.2ms simple SELECT, 5,000 TPS
+- Redis (reference target): 0.3ms GET/SET
 
 **Baseline Documentation**: See `performance/BASELINE.md` for detailed baseline metrics and CI thresholds.
 

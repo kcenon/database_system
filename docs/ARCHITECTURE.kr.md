@@ -1,8 +1,8 @@
 ---
 doc_id: "DBS-ARCH-001"
 doc_title: "Database System Architecture"
-doc_version: "1.0.0"
-doc_date: "2026-04-04"
+doc_version: "2.0.0"
+doc_date: "2026-12-20"
 doc_status: "Released"
 project: "database_system"
 category: "ARCH"
@@ -20,387 +20,171 @@ category: "ARCH"
 - [아키텍처 레이어](#아키텍처-레이어)
 - [핵심 컴포넌트](#핵심-컴포넌트)
   - [1. Database Abstraction Layer](#1-database-abstraction-layer)
-    - [database_base](#database_base)
-    - [백엔드 구현](#백엔드-구현)
-  - [2. Connection Management](#2-connection-management)
-    - [database_manager](#database_manager)
-    - [Connection Pooling](#connection-pooling)
-  - [3. Phase 4 엔터프라이즈 컴포넌트](#3-phase-4-엔터프라이즈-컴포넌트)
-    - [ORM Framework (database/orm/)](#orm-framework-databaseorm)
-    - [Performance Monitoring (database/monitoring/)](#performance-monitoring-databasemonitoring)
-    - [Security Framework (database/security/)](#security-framework-databasesecurity)
-    - [Async Operations (database/async/)](#async-operations-databaseasync)
-- [디자인 원칙](#디자인-원칙)
-  - [1. SOLID 원칙](#1-solid-원칙)
-  - [2. 현대적인 C++ 모범 사례](#2-현대적인-c-모범-사례)
-  - [3. 엔터프라이즈 패턴](#3-엔터프라이즈-패턴)
+  - [2. 연결 관리 및 커넥션 풀링](#2-연결-관리-및-커넥션-풀링)
+  - [3. 쿼리 빌더 및 엔터프라이즈 모듈](#3-쿼리-빌더-및-엔터프라이즈-모듈)
+- [설계 원칙](#설계-원칙)
 - [스레드 안전성](#스레드-안전성)
-  - [동기화 메커니즘](#동기화-메커니즘)
-  - [스레드 안전 컴포넌트](#스레드-안전-컴포넌트)
-- [Common System Result 통합](#common-system-result-통합)
-- [다른 모듈과의 상호 운용성](#다른-모듈과의-상호-운용성)
-- [에러 처리](#에러-처리)
-  - [예외 안전성 보장](#예외-안전성-보장)
-  - [에러 전파](#에러-전파)
-- [성능 특성](#성능-특성)
-  - [Connection Pool](#connection-pool)
-  - [Query Execution](#query-execution)
-  - [Memory Management](#memory-management)
-- [확장성](#확장성)
-  - [수평 확장](#수평-확장)
-  - [수직 확장](#수직-확장)
-- [모니터링 및 관찰성](#모니터링-및-관찰성)
-  - [메트릭 수집](#메트릭-수집)
-  - [내보내기 형식](#내보내기-형식)
-- [향후 확장](#향후-확장)
-  - [계획된 기능](#계획된-기능)
-  - [확장 포인트](#확장-포인트)
-- [의존성](#의존성)
-  - [필수 라이브러리](#필수-라이브러리)
-  - [선택적 의존성](#선택적-의존성)
+- [Result 기반 오류 처리 및 오류 코드 대역](#result-기반-오류-처리-및-오류-코드-대역)
+- [에코시스템 의존성](#에코시스템-의존성)
 - [빌드 구성](#빌드-구성)
-  - [CMake 옵션](#cmake-옵션)
-  - [컴파일 기능](#컴파일-기능)
-
-이 문서는 Database System Phase 4 구현의 아키텍처와 디자인 패턴을 설명합니다.
 
 ## 개요
 
-Database System은 프로덕션 환경을 위한 고급 기능과 함께 여러 데이터베이스 백엔드에 대한 통합 액세스를 제공하는 모듈식 엔터프라이즈급 데이터베이스 추상화 레이어로 설계되었습니다.
+> **관련 문서**:
+> [API Reference](./API_REFERENCE.kr.md) — `database_backend`, `database_manager`, `connection_pool`, `query_builder`, ORM API
+> [Benchmarks](./BENCHMARKS.kr.md) — 커넥션 풀, SQLite, `async_executor` 성능 측정 결과
+> [Backends Guide](./BACKENDS.md) — PostgreSQL, SQLite, MongoDB(실험적), Redis(실험적) 지원 매트릭스
+> [Adapter Patterns](./ADAPTER_PATTERNS.md) — 선택적 의존성을 위한 순환 없는 어댑터 패턴
+> [Connection Pool](./advanced/POOLING.md) — 로컬 `connection_pool` 설계 및 사용법 (`#568`)
+
+> **에코시스템 참고**:
+> [common_system API](https://github.com/kcenon/common_system/blob/main/docs/API_REFERENCE.md) — `Result<T>`, `VoidResult` 및 공통 인터페이스
+> [thread_system Architecture](https://github.com/kcenon/thread_system/blob/main/docs/ARCHITECTURE.md) — `async_executor`용 스레드 풀
+> [container_system API](https://github.com/kcenon/container_system/blob/main/docs/API_REFERENCE.md) — 바이너리/프로토콜 직렬화
+> [monitoring_system Architecture](https://github.com/kcenon/monitoring_system/blob/main/docs/ARCHITECTURE.md) — 메트릭 및 헬스 텔레메트리
+
+`database_system` (v2.0.0)은 표준 `kcenon::database` 네임스페이스(`<kcenon/database/...>`) 아래 다중 데이터베이스 백엔드에 대한 통합 접근을 제공하는 모듈식 C++20 데이터 접근 계층(DAL)입니다.
 
 ## 아키텍처 레이어
 
-```
-┌─────────────────────────────────────────────────────────────┐
-│                    Application Layer                        │
-├─────────────────────────────────────────────────────────────┤
-│  ORM Framework  │ Security Layer │ Async Operations        │
-├─────────────────────────────────────────────────────────────┤
-│                Performance Monitoring                       │
-├─────────────────────────────────────────────────────────────┤
-│                   Query Builders                           │
-├─────────────────────────────────────────────────────────────┤
-│                  Connection Pooling                        │
-├─────────────────────────────────────────────────────────────┤
-│                  Database Manager                          │
-├─────────────────────────────────────────────────────────────┤
-│  PostgreSQL │  SQLite  │ MongoDB │  Redis   │
-└─────────────────────────────────────────────────────────────┘
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/diagrams/dal-layered-architecture-dark.svg">
+  <img src="assets/diagrams/dal-layered-architecture.svg" alt="database_system 계층형 DAL 아키텍처">
+</picture>
 
 ## 핵심 컴포넌트
 
 ### 1. Database Abstraction Layer
 
-#### database_base
-모든 데이터베이스 백엔드에 대한 공통 인터페이스를 정의하는 추상 기본 클래스입니다.
+#### `core::database_backend` 및 `core::backend_base<Derived, Type>`
+모든 백엔드 플러그인이 구현하는 Strategy 패턴 순수 가상 인터페이스(`<kcenon/database/core/database_backend.h>`)와 CRTP 생명주기 기반 클래스(`<kcenon/database/core/backend_base.h>`)입니다:
 
 ```cpp
-class database_base {
+class database_backend {
 public:
-    virtual database_types database_type() = 0;
-    virtual bool connect(const std::string& connect_string) = 0;
-    virtual bool execute_query(const std::string& query_string) = 0;
-    virtual database_result select_query(const std::string& query_string) = 0;
-    // ... other virtual methods
+    virtual ~database_backend() = default;
+    virtual database_types type() const = 0;
+    virtual kcenon::common::VoidResult initialize(const connection_config& config) = 0;
+    virtual kcenon::common::VoidResult shutdown() = 0;
+    virtual bool is_initialized() const = 0;
+
+    virtual kcenon::common::Result<database_result> select_query(const std::string& query_string) = 0;
+    virtual kcenon::common::VoidResult execute_query(const std::string& query_string) = 0;
+    [[nodiscard]] virtual kcenon::common::Result<database_result> select_prepared(
+        const std::string& query, const std::vector<database_value>& params);
+    [[nodiscard]] virtual kcenon::common::VoidResult execute_prepared(
+        const std::string& query, const std::vector<database_value>& params);
+
+    virtual kcenon::common::VoidResult begin_transaction() = 0;
+    virtual kcenon::common::VoidResult commit_transaction() = 0;
+    virtual kcenon::common::VoidResult rollback_transaction() = 0;
+    virtual bool in_transaction() const = 0;
 };
 ```
 
-**사용된 디자인 패턴:**
-- **Strategy Pattern**: 각 데이터베이스 백엔드가 동일한 인터페이스를 구현
-- **Template Method Pattern**: 기본 클래스에 공통 작업 정의
-- **RAII**: 연결에 대한 자동 리소스 관리
+#### `core::backend_registry` 및 백엔드 플러그인
+`backend_registry` (`<kcenon/database/core/backend_registry.h>`)는 애플리케이션 코드의 조건부 컴파일 없이 런타임에 백엔드를 선택할 수 있는 스레드 안전 팩토리를 제공합니다. 활성 백엔드 4종(`include/kcenon/database/backends/`)은 다음과 같습니다:
 
-#### 백엔드 구현
-- `postgres_manager`: libpqxx를 사용하는 PostgreSQL 백엔드
-- `sqlite_manager`: sqlite3를 사용하는 SQLite 백엔드
-- `mongodb_manager`: mongocxx를 사용하는 MongoDB 백엔드
-- `redis_manager`: hiredis를 사용하는 Redis 백엔드
+| 백엔드 | 클래스 | 드라이버 | 상태 |
+|--------|--------|----------|------|
+| PostgreSQL | `backends::postgresql_backend` | `libpqxx` / `libpq` | 안정화 (`USE_POSTGRESQL=ON`) |
+| SQLite | `backends::sqlite_backend` | `sqlite3` | 안정화 (`USE_SQLITE=OFF`) |
+| MongoDB | `backends::mongodb_backend` | `mongo-cxx-driver` | 실험적 (`USE_MONGODB=OFF`) |
+| Redis | `backends::redis_backend` | `hiredis` | 실험적 (`USE_REDIS=OFF`) |
 
-### 2. Connection Management
+> 참고: 기존 `database_base`, `sqlite_manager`, `mongodb_manager`, `redis_manager`, `database_exception` 및 MySQL 지원은 제거되었습니다(`#325`, `#418`).
 
-#### database_manager
-데이터베이스 연결 및 모드 전환을 처리하는 싱글톤 매니저입니다.
+### 2. 연결 관리 및 커넥션 풀링
+
+#### `database_manager` 및 `database_context` (의존성 주입)
+`database_manager` (`<kcenon/database/database_manager.h>`)는 전역 싱글톤 대신 `std::shared_ptr<database_context>` (`<kcenon/database/core/database_context.h>`)를 주입받아 인스턴스 격리 및 서브시스템(`performance_monitor`, `entity_manager`, `transaction_coordinator`, 보안 매니저)의 테스트 용이성을 확보합니다.
 
 ```cpp
-class database_manager {
-public:
-    static database_manager& handle();
-    bool set_mode(database_types db_type);
-    bool connect(const std::string& connection_string);
-    // ... database operations
-};
+auto context = std::make_shared<kcenon::database::database_context>();
+auto db = std::make_shared<kcenon::database::database_manager>(context);
+db->set_mode(kcenon::database::database_types::sqlite);
+auto res = db->connect_result(":memory:");
 ```
 
-**사용된 디자인 패턴:**
-- **Singleton Pattern**: 전역 액세스 포인트
-- **Factory Pattern**: 적절한 데이터베이스 백엔드 생성
-- **Command Pattern**: 데이터베이스 작업 캡슐화
-
-#### Connection Pooling
-적응형 크기 조정 및 모니터링을 갖춘 엔터프라이즈급 연결 풀링입니다.
+#### `core::pool::connection_pool` (`#568`)
+`kcenon::database::core::pool::connection_pool` (`<kcenon/database/core/connection_pool.h>`)은 모든 `database_backend` 구현체에 대해 상한 크기를 가진 스레드 안전 로컬 커넥션 풀을 제공합니다. 생성자는 private이며 정적 팩토리 `pool::connection_pool::create()`로 생성합니다:
 
 ```cpp
-class connection_pool {
-private:
-    std::queue<std::unique_ptr<database_base>> available_connections_;
-    std::vector<std::unique_ptr<database_base>> active_connections_;
-    mutable std::mutex pool_mutex_;
-    std::condition_variable pool_condition_;
-};
+using namespace kcenon::database::core;
+
+pool::pool_config cfg;
+cfg.min_size = 2;
+cfg.max_size = 8;
+cfg.acquire_timeout = std::chrono::seconds(5);
+cfg.validate_on_acquire = true;
+
+auto pool = pool::connection_pool::create(
+    cfg,
+    [db_cfg]() {
+        auto backend = backend_registry::instance().create("postgresql");
+        if (!backend || backend->initialize(db_cfg).is_err()) {
+            return std::unique_ptr<database_backend>{};
+        }
+        return backend;
+    });
+
+if (auto lease = pool->acquire(); lease.is_ok()) {
+    auto rows = lease.value()->select_query("SELECT 1");
+} // 스코프 종료 시 pooled_connection RAII 핸들이 자동으로 반납
 ```
 
-**기능:**
-- 동적 연결 생성/소멸
-- 연결 상태 모니터링
-- 스레드 안전 작업
-- 구성 가능한 풀 크기
-- 연결 타임아웃 처리
+주요 설계 특성:
+- **LIFO 유휴 큐**: 최근 사용된 연결을 우선 재사용해 캐시 적중률을 높입니다.
+- **잠금 외부 팩토리 호출**: `connection_factory` 실행 중에는 풀 뮤텍스를 해제하여 다른 호출자의 블로킹을 방지합니다.
+- **손상 연결 복구**: `pooled_connection::mark_broken()` 또는 검증 실패 시 연결을 폐기하고 새 연결로 교체합니다.
+- **타임아웃 백프레셔**: 풀이 가득 차면 `acquire_timeout`까지 대기 후 만료 시 `error_code::timeout`을 반환합니다.
 
-### 3. Phase 4 엔터프라이즈 컴포넌트
+### 3. 쿼리 빌더 및 엔터프라이즈 모듈
 
-#### ORM Framework (database/orm/)
+- **쿼리 빌더 (`query_builder.h`, `query/immutable_query_builder.h`, `query_dialect.h`)**: 가변 `query_builder`(체이닝 `set()` 컬럼 누적 `#647`)와 스레드 안전 copy-on-write `immutable_query_builder`가 PostgreSQL, SQLite, MongoDB, Redis 방언을 생성합니다.
+- **ORM 프레임워크 (`orm/entity.h`)**: `entity_base`, `ENTITY_TABLE`, `ENTITY_FIELD`, `ENTITY_METADATA`, `field_metadata` / `entity_metadata` 스키마 생성을 지원합니다.
+- **성능 모니터링 (`monitoring/performance_monitor.h`, `monitoring/pool_metrics.h`)**: O(1) 증분 메트릭 기록, 지연시간 추적 및 임계치 알림을 제공합니다.
+- **보안 프레임워크 (`security/secure_connection.h`)**: OpenSSL 3.3+ TLS/SSL, AES-256-GCM 자격 증명 암호화, PBKDF2-HMAC-SHA256 해싱, RBAC(`access_control`) 및 감사 로깅(`audit_logger`)을 제공합니다.
+- **비동기 연산 (`async/async_operations.h`)**: `async_executor`(`USE_THREAD_SYSTEM=ON` 시 `kcenon::thread::typed_future_job`, 미사용 시 `std::thread` 폴백), `async_result<T>`, `database_awaitable<T>` 코루틴, `stream_processor`, `transaction_coordinator`(2PC/Saga)를 제공합니다.
+- **통합 시스템 (`integrated/unified_database_system.h`)**: `database_coordinator`, `logger_adapter`, `monitoring_adapter`, `thread_adapter`를 조합한 제로 구성 및 `create_builder()` 진입점을 제공합니다.
 
-**아키텍처:**
-```
-Entity Definition → Metadata Generation → Schema Management → Query Execution
-```
+## 설계 원칙
 
-**주요 컴포넌트:**
-- `entity_base`: 모든 ORM 엔티티의 기본 클래스
-- `field_metadata`: 엔티티 필드에 대한 타입 정보 및 제약 조건
-- `entity_metadata`: 완전한 테이블 스키마 정보
-- `query_builder<Entity>`: 타입 안전 쿼리 구성
-- `entity_manager`: 스키마 동기화 및 엔티티 생명주기
-
-**사용된 C++20 기능:**
-- **Concepts**: 타입 안전 엔티티 정의
-- **Template Metaprogramming**: 컴파일 타임 스키마 검증
-- **SFINAE**: 타입 특성 기반 필드 감지
-
-```cpp
-template<typename T>
-concept Entity = requires(T t) {
-    typename T::primary_key_type;
-    { t.table_name() } -> std::convertible_to<std::string>;
-    { t.get_metadata() } -> std::same_as<const entity_metadata&>;
-};
-```
-
-#### Performance Monitoring (database/monitoring/)
-
-**아키텍처:**
-```
-Metrics Collection → Aggregation → Alerting → Export (Prometheus)
-```
-
-**컴포넌트:**
-- `performance_monitor`: 핵심 메트릭 수집 및 분석
-- `connection_metrics`: 연결 풀 사용률 추적
-- `query_metrics`: 쿼리 성능 통계
-- `performance_alert`: 구성 가능한 알림 시스템
-
-**스레드 안전성:**
-- 고빈도 메트릭을 위한 원자적 카운터
-- 복잡한 데이터 구조에 대한 뮤텍스 보호
-- 가능한 경우 락 프리 데이터 구조
-
-#### Security Framework (database/security/)
-
-**다층 보안:**
-```
-Application → Authentication → Authorization → Audit → Encryption
-```
-
-**컴포넌트:**
-- `credential_manager`: 암호화를 사용한 안전한 자격 증명 저장
-- `access_control`: 역할 기반 액세스 제어 (RBAC)
-- `audit_logger`: 포괄적인 보안 이벤트 로깅
-- `security_monitor`: 실시간 위협 감지
-- `query_security`: SQL 인젝션 방지
-
-**보안 기능:**
-- 자격 증명에 대한 마스터 키 암호화
-- 타임아웃을 사용한 세션 관리
-- 변조 감지를 사용한 감사 추적
-- 위협 패턴 인식
-
-#### Async Operations (database/async/)
-
-**Async 아키텍처:**
-```
-std::future → C++20 Coroutines → Stream Processing
-```
-
-**컴포넌트:**
-- `async_executor`: 비동기 작업을 위한 스레드 풀
-- `async_database`: 데이터베이스 작업을 위한 비동기 래퍼
-- `database_awaitable`: C++20 코루틴 지원
-- `stream_processor`: 실시간 데이터 스트리밍
-
-**동시성 패턴:**
-- **Actor Model**: 비동기 작업을 위한 메시지 전달
-- **Future/Promise**: 비동기 결과 처리
-- **Coroutines**: 현대적인 비동기 프로그래밍
-- **Two-Phase Commit**: 분산 트랜잭션 일관성
-
-## 디자인 원칙
-
-### 1. SOLID 원칙
-- **S**: 단일 책임 - 각 클래스는 하나의 변경 이유를 가짐
-- **O**: 개방/폐쇄 - 수정 없이 확장 가능
-- **L**: 리스코프 치환 - 상호 교환 가능한 데이터베이스 백엔드
-- **I**: 인터페이스 분리 - 집중된 인터페이스
-- **D**: 의존성 역전 - 추상화에 의존
-
-### 2. 현대적인 C++ 모범 사례
-- **RAII**: 자동 리소스 관리
-- **Smart Pointers**: 메모리 안전성
-- **Move Semantics**: 성능 최적화
-- **Constexpr**: 컴파일 타임 계산
-- **Template Metaprogramming**: 타입 안전성
-
-### 3. 엔터프라이즈 패턴
-- **Layered Architecture**: 명확한 관심사 분리
-- **Plugin Architecture**: 확장 가능한 데이터베이스 백엔드
-- **Event-Driven Architecture**: 비동기 작업 및 모니터링
-- **Microservices Ready**: 분산 트랜잭션 지원
+1. **Strategy + CRTP + Factory**: `database_backend`, `backend_base<Derived, Type>`, `backend_registry` 조합으로 보일러플레이트와 호출자 `#ifdef` 분기를 제거합니다.
+2. **의존성 주입(DI)**: `database_context`를 통해 전역 싱글톤 없이 테스트와 다중 인스턴스를 격리합니다.
+3. **RAII 및 이동 전용 대여**: `pooled_connection`, `backend_base::shutdown_before_derived_destruction()`, 스마트 포인터 소유권으로 연결 누수를 방지합니다.
+4. **순환 없는 어댑터**: 선택적 `thread_system`, `monitoring_system`, `logger_system`, `container_system` 연동을 추상 어댑터와 `fallback` / `null` 구현으로 격리합니다.
 
 ## 스레드 안전성
 
-### 동기화 메커니즘
-1. **std::mutex**: 공유 상태 보호
-2. **std::atomic**: 락 프리 카운터 및 플래그
-3. **std::condition_variable**: 스레드 조정
-4. **std::shared_mutex**: 읽기 중심 작업을 위한 읽기-쓰기 잠금
+- **`core::backend_registry`**: 내부 `std::mutex`로 동시 등록/생성을 보호합니다.
+- **`core::pool::connection_pool`**: 모든 공개 메서드(`acquire()`, `stats()`, `shutdown()`)는 스레드 안전(`std::mutex` + `std::condition_variable`)하며, 이동 전용 `pooled_connection`은 대여 기간 동안 단일 스레드 독점 접근을 보장합니다.
+- **`immutable_query_builder`**: 모든 빌더 메서드가 `const`이며 가변 공유 상태 없이 새 인스턴스를 반환합니다.
+- **`query_builder` 및 `database_manager`**: 동일 인스턴스에 대한 동시 공유는 스레드 안전하지 않으므로 스레드당 인스턴스 또는 `connection_pool`을 사용하세요.
 
-### 스레드 안전 컴포넌트
-- 모든 데이터베이스 작업은 스레드 안전
-- 연결 풀은 동시 액세스 지원
-- 성능 모니터링은 원자적 작업 사용
+## Result 기반 오류 처리 및 오류 코드 대역
 
-## Common System Result 통합
+모든 최신 공개 API는 `kcenon::common::Result<T>` 또는 `kcenon::common::VoidResult`를 반환합니다(`<kcenon/database/core/result.h>`). `kcenon::database::error_code` 값은 `common_system`의 예약 대역 `[-599, -500]`에 매핑됩니다(`connection_failed = -500`, `query_failed = -540`, `timeout = -542`, `invalid_state = -596`, `not_implemented = -597`, `invalid_argument = -598`, `unknown_error = -599`).
 
-- `common_system` Result 타입과의 컴파일 타임 선택적 통합
-- `common::Result<T>`/`common::VoidResult` 래퍼를 활성화하려면 `DATABASE_USE_COMMON_SYSTEM` 정의:
-  - `connect_result(const std::string&)`
-  - `disconnect_result()`
-  - `create_query_result(const std::string&)`
-- 이점: 예외 없는 오류 전파, 표준화된 error_info
+## 에코시스템 의존성
 
-## 다른 모듈과의 상호 운용성
+`database_system`은 14개 저장소 kcenon 에코시스템의 **Tier 3** (Observability & Data) 계층에 위치합니다:
 
-- `container_system`과 함께: 해당되는 경우 app과 DB 레이어 간의 타입 직렬화를 위해 컨테이너 사용
-- 보안 감사 로깅은 스레드 안전
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/diagrams/ecosystem-self-dark.svg">
+  <img src="assets/diagrams/ecosystem-self.svg" alt="database_system 중심 kcenon 에코시스템 의존성 토폴로지">
+</picture>
 
-## 에러 처리
-
-### 예외 안전성 보장
-1. **No-throw**: 성능 중심 작업
-2. **Strong**: 트랜잭션 작업
-3. **Basic**: 리소스 정리 보장
-
-### 에러 전파
-```cpp
-// 데이터베이스 작업은 상태를 반환
-bool success = db.execute_query("INSERT ...");
-
-// 중요한 오류는 예외를 던짐
-try {
-    auto result = db.select_query("SELECT ...");
-} catch (const database_exception& e) {
-    // 데이터베이스 특정 오류 처리
-}
-```
-
-## 성능 특성
-
-### Connection Pool
-- **O(1)** 연결 획득/해제
-- 부하에 따른 **구성 가능한** 풀 크기 조정
-- **적응형** 연결 생성/소멸
-
-### Query Execution
-- SQL 데이터베이스를 위한 **Prepared statements**
-- 오버헤드를 최소화하기 위한 **Connection reuse**
-- 처리량 향상을 위한 **Bulk operations**
-
-### Memory Management
-- 자주 생성되는 객체를 위한 **Object pooling**
-- 자동 정리를 위한 **Smart pointers**
-- 복사를 최소화하기 위한 **Move semantics**
-
-## 확장성
-
-### 수평 확장
-- 통합 인터페이스를 통한 **멀티 백엔드 지원**
-- 데이터베이스 인스턴스당 **Connection pooling**
-- 논블로킹 I/O를 위한 **Async operations**
-
-### 수직 확장
-- 하드웨어 기반 **Thread pool** 크기 조정
-- 가능한 경우 **Lock-free data structures**
-- **메모리 효율적인** 데이터 구조
-
-## 모니터링 및 관찰성
-
-### 메트릭 수집
-- 쿼리 실행 시간 및 횟수
-- 연결 풀 사용률
-- 오류 비율 및 유형
-- 보안 이벤트 및 위협
-
-### 내보내기 형식
-- **Prometheus**: 시계열 메트릭
-- **JSON**: REST API 엔드포인트
-- **Logs**: 구조화된 로깅 출력
-
-## 향후 확장
-
-### 계획된 기능
-- **GraphQL Support**: 현대적인 쿼리 인터페이스
-- **Caching Layer**: Redis 기반 쿼리 캐싱
-- **Schema Migrations**: 자동화된 데이터베이스 버전 관리
-- **Multi-tenant Support**: 테넌트 격리
-
-### 확장 포인트
-- **Custom Database Backends**: `database_base` 구현
-- **Custom Security Providers**: 보안 인터페이스 구현
-- **Custom Metrics Exporters**: 모니터링 시스템 확장
-- **Custom Query Languages**: 쿼리 빌더 확장
-
-## 의존성
-
-### 필수 라이브러리
-- **C++20 Standard Library**: 핵심 기능
-- **Database Client Libraries**: 백엔드별 (선택 사항)
-- **OpenSSL**: 암호화 및 TLS 지원
-
-### 선택적 의존성
-- **libpqxx**: PostgreSQL 지원
-- **sqlite3**: SQLite 지원
-- **mongocxx**: MongoDB 지원
-- **hiredis**: Redis 지원
+- **Tier 0 (필수)**: `common_system` (`Result<T>`, `IDatabase`, `ILogger`, `IMonitor`)
+- **Tier 1 (선택)**: `thread_system` (`async_executor` 풀), `container_system` (프로토콜 직렬화)
+- **Tier 2 (선택)**: `logger_system` (`common_system::GlobalLoggerRegistry` 경유)
+- **Tier 3 (선택)**: `monitoring_system` (텔레메트리 및 헬스 체크)
+- **Tier 5-6 소비자 (선택)**: `messaging_system`, `pacs_system`, `pacs_bridge`, `dicom_viewer`
 
 ## 빌드 구성
 
-### CMake 옵션
-```cmake
-option(ENABLE_POSTGRESQL "Enable PostgreSQL support" ON)
-option(ENABLE_SQLITE "Enable SQLite support" OFF)
-option(ENABLE_MONGODB "Enable MongoDB support" OFF)
-option(ENABLE_REDIS "Enable Redis support" OFF)
-```
-
-### 컴파일 기능
-- **Header-only**: 핵심 컴포넌트
-- **Optional linking**: 데이터베이스 클라이언트 라이브러리
-- **Mock implementations**: 데이터베이스 없이 테스트
-
----
-
-이 아키텍처는 현대적인 C++ 기능, 포괄적인 보안 및 고품질 성능 모니터링을 갖춘 엔터프라이즈 데이터베이스 애플리케이션을 위한 견고한 기반을 제공합니다.
-
----
-
-*Last Updated: 2025-10-20*
+주요 CMake 옵션(`cmake/options.cmake`):
+- 백엔드: `USE_POSTGRESQL` (`ON`), `USE_SQLITE` (`OFF`), `USE_MONGODB` (`OFF`, 실험적), `USE_REDIS` (`OFF`, 실험적)
+- 보안: `USE_OPENSSL` (`ON`, OpenSSL >= 3.3.0)
+- 에코시스템: `KCENON_WITH_COMMON_SYSTEM` (`ON`, 필수), `KCENON_WITH_THREAD_SYSTEM` (`ON`), `KCENON_WITH_MONITORING_SYSTEM` (`ON`), `KCENON_WITH_CONTAINER_SYSTEM` (`ON`)
+- 호환성: `DATABASE_DISABLE_LEGACY_HEADERS` (`OFF`; 구 `<database/...>` 쉼과 `database::` 별칭은 `2.0.0`에서 유지되며 `3.0.0`에서 제거 예정)

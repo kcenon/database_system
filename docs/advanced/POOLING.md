@@ -3,9 +3,9 @@ doc_id: "DBS-POOL-001"
 doc_title: "Connection Pool"
 doc_version: "1.0.0"
 doc_date: "2026-04-18"
-doc_status: "Active"
+doc_status: "Released"
 project: "database_system"
-category: "architecture"
+category: "ARCH"
 ---
 
 # Connection Pool
@@ -33,7 +33,7 @@ pooling can continue using `database_backend::initialize()` / `shutdown()` direc
 #include <kcenon/database/core/connection_pool.h>
 #include <kcenon/database/core/backend_registry.h>
 
-using namespace database::core;
+using namespace kcenon::database::core;
 
 pool::pool_config cfg;
 cfg.min_size = 2;

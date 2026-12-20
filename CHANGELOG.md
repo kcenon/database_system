@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Documentation
+
+- Modernize documentation for `2.0.0`, synchronize `docs/performance/BASELINE.kr.md` and `docs/BENCHMARKS.{md,kr.md}` with the `2026-12-20` `v2.2.0` baseline (resolving committed conflict markers), fix code-truth discrepancies across `README.{md,kr.md}`, `CLAUDE.md`, `docs/ARCHITECTURE.{md,kr.md}`, `docs/API_REFERENCE.{md,kr.md}`, `docs/BACKENDS.md`, `docs/FEATURES*.{md,kr.md}`, `docs/adr/ADR-002-connection-pool-architecture.md`, and `Doxyfile`.
+- Migrate Mermaid and key ASCII diagrams to declarative light/dark SVG pairs under `docs/assets/diagrams/`, enable local diagram SVG validation in `scripts/readme_lint.py`, archive superseded docs under `docs/archive/`, and regenerate the `docs/README.md` SSOT registry.
+
 ## [2.0.0] - 2026-12-15
 
 ### Added

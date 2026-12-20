@@ -1,8 +1,8 @@
 ---
-doc_id: "DBS-FEAT-002-ORM-QUERY"
+doc_id: "DBS-FEAT-004"
 doc_title: "Database System Features - ORM and Query Builders"
-doc_version: "1.0.0"
-doc_date: "2026-04-04"
+doc_version: "2.0.0"
+doc_date: "2026-12-20"
 doc_status: "Released"
 project: "database_system"
 category: "FEAT"
@@ -12,8 +12,8 @@ category: "FEAT"
 
 > **SSOT**: This document is a focused sub-document of **Database System Features**, covering the ORM framework and query builders.
 
-**Last Updated**: 2026-02-08
-**Version**: 0.4.0.0
+**Last Updated**: 2026-12-20
+**Version**: 2.0.0
 
 This document provides comprehensive details on the ORM framework (entity definition, operations, relationships, schema management, advanced features) and the query builder APIs (immutable, SQL, NoSQL).
 
@@ -36,15 +36,15 @@ This document provides comprehensive details on the ORM framework (entity defini
 
 ## ORM Framework
 
-**Status**: Full Support (C++20 concepts-based)
-**Implementation**: `orm/entity.h`, `orm/entity_manager.h`, `orm/schema_manager.h`
+**Status**: Full Support (C++17 SFINAE traits in `orm/entity.h` + C++20 concepts in `core/concepts.h`)
+**Implementation**: `include/kcenon/database/orm/entity.h`
 
 ### Entity Definition
 
-Define database entities using C++20 concepts-based macros:
+Define database entities using declarative macros (`<kcenon/database/orm/entity.h>`):
 
 ```cpp
-#include <database/orm/entity.h>
+#include <kcenon/database/orm/entity.h>
 
 class User : public entity_base {
     ENTITY_TABLE("users")

@@ -1,3 +1,13 @@
+---
+doc_id: "DBS-QUAL-004"
+doc_title: "Integration Test Scenario Matrix"
+doc_version: "2.0.0"
+doc_date: "2026-12-20"
+doc_status: "Released"
+project: "database_system"
+category: "QUAL"
+---
+
 # Integration Test Scenario Matrix
 
 Backend-agnostic integration test scenarios covering the cross-backend

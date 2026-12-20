@@ -1,3 +1,5 @@
+> **Deprecated / Archived**: Redirect stub superseded by [docs/ARCHITECTURE.md](../../ARCHITECTURE.md).
+
 <!-- SSOT-REDIRECT: canonical document is docs/ARCHITECTURE.md. This duplicate mirror was collapsed into a redirect stub per #592 to enforce a single source of truth. -->
 ---
 doc_id: "DBS-ARCH-003"

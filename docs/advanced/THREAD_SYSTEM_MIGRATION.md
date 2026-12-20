@@ -22,10 +22,11 @@ This guide documents the migration of database_system from standard library thre
 
 ### Benefits
 
-| Metric | Before (std::thread) | After (thread_system) | Improvement |
-|--------|---------------------|----------------------|-------------|
-| **Throughput** | ~50K ops/s | **1.16M+ ops/s** | **23x faster** |
-| **Latency** | 2-5 μs | **77 ns** | **65x faster** |
+| Metric | Fallback (`std::thread`) | `thread_system` (`typed_future_job`) | Improvement |
+|--------|--------------------------|--------------------------------------|-------------|
+| **Throughput (1w)** | 3.98M tasks/s | **5.20M tasks/s** | **1.31x** |
+| **Throughput (8w)** | 1.45M tasks/s | **3.32M tasks/s** | **2.29x** |
+| **Batch Dispatch (1w vs `lambda_job`)** | 3.63M tasks/s (`lambda_job`) | **5.19M tasks/s** | **1.43x** |
 | **Queue Strategy** | Fixed mutex | **Adaptive** (auto-switch) | Dynamic optimization |
 | **Monitoring** | Manual | **Integrated** | Built-in metrics |
 

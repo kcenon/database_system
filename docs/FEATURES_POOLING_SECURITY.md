@@ -1,8 +1,8 @@
 ---
-doc_id: "DBS-FEAT-002-POOLING-SECURITY"
+doc_id: "DBS-FEAT-005"
 doc_title: "Database System Features - Pooling, Security, and Monitoring"
-doc_version: "1.0.0"
-doc_date: "2026-04-04"
+doc_version: "2.0.0"
+doc_date: "2026-12-20"
 doc_status: "Released"
 project: "database_system"
 category: "FEAT"
@@ -12,19 +12,19 @@ category: "FEAT"
 
 > **SSOT**: This document is a focused sub-document of **Database System Features**, covering connection pooling, resilient connections, enterprise security, performance monitoring, asynchronous operations, proxy mode, the unified database system, common_system integration, C++20 modules, and the technology stack.
 
-**Last Updated**: 2026-04-15
-**Version**: 0.5.0.0
+**Last Updated**: 2026-12-20
+**Version**: 2.0.0
 
 ---
 
-> **DEPRECATION NOTICE (Phase 4.3)**: Local connection pooling (`connection_pool`, `connection_pool_v2`, `connection_pool_v3`) and the resilience classes (`connection_health_monitor`, `resilient_database_connection`) **have been removed**. See [CHANGELOG](CHANGELOG.md) and [README](../README.md) for details. <!-- TODO: CHANGELOG.md has no 0.4.3 entry yet; pool-removal record should be added under [Unreleased] --> The sections below are retained as historical reference only; **they do not describe current behavior**. Production deployments should rely on ProxyMode with `database_server` middleware for server-side pooling.
+> **Pool Status (`#568`, v2.0.0)**: Local thread-safe connection pooling is implemented in `include/kcenon/database/core/connection_pool.h` and `src/core/connection_pool.cpp` (`kcenon::database::core::pool::connection_pool`). Legacy `connection_pool_v2` / `connection_pool_v3` and resilience wrapper classes (`connection_health_monitor`, `resilient_database_connection`) remain removed since Phase 4.3, and `ProxyMode` remains a stub.
 
 ---
 
 ## Table of Contents
 
 - [Connection Pooling](#connection-pooling)
-- [Resilient Connections](#resilient-connections)
+- [Resilient Connections (Historical)](#resilient-connections-historical)
 - [Enterprise Security](#enterprise-security)
 - [Performance Monitoring](#performance-monitoring)
 - [Asynchronous Operations](#asynchronous-operations)
@@ -38,227 +38,60 @@ category: "FEAT"
 
 ## Connection Pooling
 
-**Status**: **REMOVED (Phase 4.3)** — kept below for historical reference only.
-**Implementation**: Previously `connection_pool.h/cpp` (removed). ProxyMode with `database_server` middleware is the forward path.
+**Status**: **Implemented (`#568`, v2.0.0)**
+**Implementation**: `include/kcenon/database/core/connection_pool.h`, `src/core/connection_pool.cpp`
 
-> The subsections that follow document the legacy local pool design. They are **not** the current behavior. See [CHANGELOG](CHANGELOG.md) and [README](../README.md).
+`kcenon::database::core::pool::connection_pool` provides a bounded, backend-agnostic, thread-safe pool with move-only RAII `pooled_connection` lease handles. Its constructor is private; construct instances via `pool::connection_pool::create(pool_config, connection_factory, connection_validator = {})`.
 
-### Connection Pool v3 Features (Historical)
+### Features
 
-**Performance Improvements**:
-- **77ns latency**: 65x faster than v2 (5μs → 77ns)
-- **1.16M+ ops/s**: Throughput with thread_system integration
-- **7.7x performance**: Under high load with adaptive job queue
-- **Priority scheduling**: Connection acquisition with QoS levels
-- **Graceful shutdown**: Cancellation tokens for clean termination
+- **Bounded Sizing**: `min_size` pre-warming on creation and lazy growth up to `max_size`.
+- **RAII Leasing**: `pooled_connection` automatically returns the `database_backend` to the LIFO idle queue on scope exit or `release()`.
+- **Validation & Broken Recovery**: Optional `validate_on_acquire` (default checks `is_initialized()`) and `lease.mark_broken()` transparently discard and replace broken backends.
+- **Timeout Backpressure**: `acquire()` and `acquire(timeout)` block up to `acquire_timeout`, returning `error_code::timeout` on exhaustion.
+- **Snapshot Telemetry**: `stats()` returns `pool_statistics` (`total_connections`, `idle_connections`, `active_connections`, `waiters`, `total_acquires`, `acquire_timeouts`, `failed_creations`, `replaced_connections`).
 
-**Architecture**:
+**Usage**:
 ```cpp
-#include <database/connection_pool.h>
+#include <kcenon/database/core/backend_registry.h>
+#include <kcenon/database/core/connection_pool.h>
 
-// Connection pool configuration
-connection_pool_config config;
-config.min_connections = 10;           // Minimum pool size
-config.max_connections = 100;          // Maximum pool size
-config.acquire_timeout = std::chrono::seconds(5);
-config.idle_timeout = std::chrono::seconds(30);
-config.health_check_interval = std::chrono::seconds(60);
-config.enable_health_checks = true;
-config.connection_string = "host=localhost port=5432 dbname=mydb";
+using namespace kcenon::database::core;
 
-// Create connection pool
-auto& db = database_manager::handle();
-db.create_connection_pool(database_types::postgres, config);
+pool::pool_config cfg;
+cfg.min_size = 2;
+cfg.max_size = 8;
+cfg.acquire_timeout = std::chrono::seconds(5);
+cfg.validate_on_acquire = true;
 
-// Acquire connection (RAII-managed)
-auto pool = db.get_connection_pool(database_types::postgres);
-auto connection = pool->acquire_connection();
+connection_config db_cfg;
+db_cfg.database = ":memory:";
 
-if (connection) {
-    // Use connection for operations
-    auto result = connection->select_query("SELECT * FROM users");
+auto pool = pool::connection_pool::create(
+    cfg,
+    [db_cfg]() -> std::unique_ptr<database_backend> {
+        auto backend = backend_registry::instance().create("sqlite");
+        if (!backend || backend->initialize(db_cfg).is_err()) {
+            return nullptr;
+        }
+        return backend;
+    });
 
-    // Connection automatically returned to pool when destroyed
-}
+if (auto lease = pool->acquire(); lease.is_ok()) {
+    auto rows = lease.value()->select_query("SELECT 1");
+    (void)rows;
+} // Connection automatically returned to pool when lease goes out of scope
+
+auto stats = pool->stats();
 ```
 
-### Priority-Based Acquisition
-
-```cpp
-// High-priority connection for critical operations
-auto critical_conn = pool->acquire_connection(connection_priority::high);
-
-// Normal priority (default)
-auto normal_conn = pool->acquire_connection(connection_priority::normal);
-
-// Low priority for background tasks
-auto background_conn = pool->acquire_connection(connection_priority::low);
-```
-
-### Health Monitoring
-
-```cpp
-// Enable automatic health checks
-config.enable_health_checks = true;
-config.health_check_interval = std::chrono::seconds(30);
-
-// Health check query
-config.health_check_query = "SELECT 1";
-
-// Get pool statistics
-auto stats = pool->get_statistics();
-std::cout << "Active connections: " << stats.active_connections << std::endl;
-std::cout << "Available connections: " << stats.available_connections << std::endl;
-std::cout << "Total created: " << stats.total_created << std::endl;
-std::cout << "Total destroyed: " << stats.total_destroyed << std::endl;
-std::cout << "Failed health checks: " << stats.failed_health_checks << std::endl;
-std::cout << "Average acquisition time: " << stats.avg_acquisition_time.count() << "ns" << std::endl;
-
-// Check pool health
-if (pool->is_healthy()) {
-    std::cout << "Pool is healthy" << std::endl;
-}
-```
-
-### Thread-System Integration
-
-```cpp
-#include <thread_system/thread_pool.h>
-
-// Use thread_system for async connection acquisition
-auto thread_pool = std::make_shared<thread_system::thread_pool>(8);
-
-// Submit connection acquisition task
-auto future = thread_pool->submit([&pool]() {
-    auto conn = pool->acquire_connection();
-    if (conn) {
-        return conn->select_query("SELECT * FROM large_table");
-    }
-    return database_result{};
-});
-
-// Do other work...
-
-// Get result when ready
-auto result = future.get();
-```
-
-### Graceful Shutdown
-
-```cpp
-// Create cancellation token
-auto shutdown_token = std::make_shared<cancellation_token>();
-
-// Register signal handler
-std::signal(SIGTERM, [](int) {
-    shutdown_token->cancel();
-});
-
-// Pool respects cancellation
-pool->set_cancellation_token(shutdown_token);
-
-// On shutdown, pool drains gracefully
-pool->shutdown();  // Waits for active connections, rejects new requests
-```
+For full design details, guarantees, and limitations, see [advanced/POOLING.md](advanced/POOLING.md).
 
 ---
 
-## Resilient Connections
+## Resilient Connections (Historical)
 
-**Status**: **REMOVED (Phase 4.3)** — `connection_health_monitor` and `resilient_database_connection` classes were removed alongside the local connection pool. Kept below for historical reference. See [CHANGELOG](CHANGELOG.md).
-**Implementation**: Previously `resilient/resilient_connection.h` (removed).
-
-### Automatic Reconnection
-
-Production-grade reliability with exponential backoff:
-
-```cpp
-#include <database/resilient/resilient_connection.h>
-
-// Configure resilient connection
-resilient_connection_config resilient_config;
-resilient_config.max_retries = 5;
-resilient_config.initial_retry_delay = std::chrono::milliseconds(100);
-resilient_config.max_retry_delay = std::chrono::seconds(30);
-resilient_config.backoff_multiplier = 2.0;  // Exponential backoff
-resilient_config.enable_jitter = true;  // Randomize retry delays
-resilient_config.circuit_breaker_threshold = 10;  // Failures before circuit opens
-resilient_config.circuit_breaker_timeout = std::chrono::seconds(60);
-
-// Create resilient connection wrapper
-auto base_connection = std::make_shared<postgres_manager>();
-auto resilient_conn = std::make_shared<resilient_connection>(base_connection, resilient_config);
-
-// Connect with automatic retry
-auto connect_result = resilient_conn->connect("host=localhost port=5432 dbname=mydb");
-// Automatically retries with exponential backoff on failure
-// Recovery time: <1s for transient failures
-
-// Queries automatically retry on connection loss
-auto result = resilient_conn->select_query("SELECT * FROM users");
-// If connection lost, automatically reconnects and retries query
-```
-
-### Health Monitoring
-
-Real-time connection quality scoring:
-
-```cpp
-// Get connection health
-auto health_score = resilient_conn->get_health_score();
-std::cout << "Connection health: " << health_score << "/100" << std::endl;
-
-// Health score based on:
-// - Connection uptime
-// - Query success rate
-// - Response time
-// - Error frequency
-
-// Register health change callback
-resilient_conn->on_health_change([](int old_score, int new_score) {
-    std::cout << "Health changed: " << old_score << " -> " << new_score << std::endl;
-    if (new_score < 50) {
-        alert("Database connection degraded");
-    }
-});
-
-// Get detailed health metrics
-auto health_metrics = resilient_conn->get_health_metrics();
-std::cout << "Uptime: " << health_metrics.uptime.count() << "s" << std::endl;
-std::cout << "Total queries: " << health_metrics.total_queries << std::endl;
-std::cout << "Failed queries: " << health_metrics.failed_queries << std::endl;
-std::cout << "Success rate: " << (health_metrics.success_rate * 100) << "%" << std::endl;
-std::cout << "Avg response time: " << health_metrics.avg_response_time.count() << "ms" << std::endl;
-```
-
-### Circuit Breaker Pattern
-
-Prevents cascade failures:
-
-```cpp
-// Circuit breaker automatically opens after threshold failures
-resilient_config.circuit_breaker_threshold = 5;
-resilient_config.circuit_breaker_timeout = std::chrono::seconds(30);
-
-// After 5 consecutive failures, circuit opens
-// All requests immediately fail for 30 seconds
-// Then circuit enters half-open state (tries one request)
-// If successful, circuit closes; if failed, remains open
-
-// Get circuit state
-auto circuit_state = resilient_conn->get_circuit_state();
-switch (circuit_state) {
-    case circuit_state::closed:
-        std::cout << "Circuit closed (normal operation)" << std::endl;
-        break;
-    case circuit_state::open:
-        std::cout << "Circuit open (failing fast)" << std::endl;
-        break;
-    case circuit_state::half_open:
-        std::cout << "Circuit half-open (testing recovery)" << std::endl;
-        break;
-}
-```
+**Status**: **REMOVED (Phase 4.3)** — `connection_health_monitor` and `resilient_database_connection` classes were removed in Phase 4.3. For connection validation and automatic replacement of broken backends, use `core::pool::connection_pool` (`pool_config::validate_on_acquire` and `pooled_connection::mark_broken()`, `#568`). See [CHANGELOG](../CHANGELOG.md).
 
 ---
 
@@ -589,48 +422,8 @@ auto result = future_result.get();
 
 ## Proxy Mode
 
-**Status**: Full Support (Phase 4.1)
-**Implementation**: `proxy/proxy_config.h`, `proxy/proxy_connector.h`
-
-Proxy mode allows database_system clients to connect through a database_server middleware instead of directly to the database. This enables centralized connection management, security enforcement, and load balancing.
-
-### Configuration
-
-```cpp
-#include <database/proxy/proxy_config.h>
-
-database::proxy::proxy_connection_config config;
-config.server_host = "db-gateway.internal";
-config.server_port = 9432;
-config.auth_token = "client-token-xyz";
-config.connection_timeout = std::chrono::milliseconds{5000};
-config.query_timeout = std::chrono::milliseconds{30000};
-config.retry_count = 3;
-config.retry_delay = std::chrono::milliseconds{1000};
-config.use_tls = true;
-config.ca_cert_path = "/etc/ssl/certs/ca.pem";
-
-// Optional: mutual TLS (mTLS)
-config.client_cert_path = "/etc/ssl/client.crt";
-config.client_key_path = "/etc/ssl/client.key";
-
-// Validate configuration
-if (config.is_valid()) {
-    // Use proxy connection
-}
-```
-
-### Connection Modes
-
-The system supports two connection modes:
-- **Direct mode** (default): Direct connection to the database server
-- **Proxy mode**: Connection through database_server middleware
-
-```cpp
-// Set connection mode to proxy
-manager->set_connection_mode(connection_mode::proxy);
-manager->configure_proxy(config);
-```
+**Status**: Stub-only (server-side pooling via future `database_server` is not available)
+**Note**: Local connection pooling is provided directly by `core::pool::connection_pool` (`<kcenon/database/core/connection_pool.h>`, `#568`).
 
 ---
 
@@ -827,19 +620,21 @@ kcenon.database
 ### Dependencies
 
 **Required**:
-- C++17 compiler (GCC 7+, Clang 5+, MSVC 2017+)
-- CMake 3.16+
+- C++20 compiler (GCC 11+, Clang 14+, Apple Clang 15+, MSVC 2022+)
+- CMake 3.20+ (`3.28+` for optional `DATABASE_BUILD_MODULES`)
+- `common_system` (`KCENON_WITH_COMMON_SYSTEM=ON`)
 
 **Optional** (for specific backends):
-- libpqxx (PostgreSQL)
-- sqlite3 (SQLite)
-- mongo-cxx-driver (MongoDB)
-- hiredis (Redis)
+- `libpq` / `libpqxx` (PostgreSQL, `USE_POSTGRESQL=ON`)
+- `sqlite3` (SQLite, `USE_SQLITE=OFF`)
+- `mongo-cxx-driver` (MongoDB, experimental, `USE_MONGODB=OFF`)
+- `hiredis` (Redis, experimental, `USE_REDIS=OFF`)
 
-**Optional** (for enhanced features):
-- thread_system (connection pooling v3, async operations)
-- monitoring_system (performance metrics, Prometheus export)
-- logger_system (structured logging)
+**Optional** (for enhanced ecosystem features — CMake defaults `ON` with graceful fallback):
+- `thread_system` (`KCENON_WITH_THREAD_SYSTEM=ON` — async operations)
+- `monitoring_system` (`KCENON_WITH_MONITORING_SYSTEM=ON` — performance metrics)
+- `container_system` (`KCENON_WITH_CONTAINER_SYSTEM=ON` — protocol serialization)
+- `logger_system` (optional via `common_system` / `vcpkg` `ecosystem` feature)
 
 ### CMake Integration
 
@@ -858,4 +653,4 @@ See [Project Structure](PROJECT_STRUCTURE.md) for build configuration.
 
 ---
 
-**Last Updated**: 2026-02-08
+**Last Updated**: 2026-12-20

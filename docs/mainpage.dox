@@ -26,8 +26,8 @@ monitoring_system for performance observability.
 | **Query** | Immutable Builder | Thread-safe, functional-style query construction |
 | **Query** | SQL Dialect | Backend-aware SQL generation with condition and join builders |
 | **Integration** | Unified System | Zero-config entry point with builder pattern |
-| **Integration** | Connection Pool | Health-checked connection pooling |
-| **Async** | Async Operations | Asynchronous database operations via Asio |
+| **Integration** | Connection Pool | Thread-safe local `connection_pool` with RAII `pooled_connection` |
+| **Async** | Async Operations | Asynchronous execution via `thread_system` or `std::thread` fallback |
 | **Security** | Secure Connection | TLS/SSL encrypted connections with audit logging |
 | **Monitoring** | Performance Monitor | Real-time query metrics and pool statistics |
 
@@ -196,7 +196,7 @@ cmake --build build
 | **Query Builder** | `query_builder/` | condition_builder.h, join_builder.h, sql_dialect.h | SQL generation with conditions, joins, and dialect awareness |
 | **ORM** | `orm/` | entity.h | ENTITY_TABLE, ENTITY_FIELD macros with C++20 concepts |
 | **Integrated** | `integrated/` | unified_database_system.h | Zero-config unified entry point with builder pattern |
-| **Async** | `async/` | async_operations.h | Asynchronous database operations via Asio |
+| **Async** | `async/` | async_operations.h | Asynchronous execution (`thread_system` / `std::thread` fallback) |
 | **Monitoring** | `monitoring/` | performance_monitor.h, pool_metrics.h | Real-time query and pool performance metrics |
 | **Security** | `security/` | secure_connection.h | TLS/SSL encrypted connections and audit logging |
 | **Protocol** | `protocol/` | database_protocol.h | Database protocol and serialization |
@@ -210,7 +210,7 @@ the FAQ and troubleshooting guide as questions come up.
 |----------|-------------|
 | @ref tutorial_quickstart | Connection setup, basic CRUD, result handling, transactions |
 | @ref tutorial_orm | ENTITY_FIELD / ENTITY_METADATA, constraints, relationships, query builder integration |
-| @ref tutorial_backends | SQLite vs PostgreSQL vs MySQL vs MongoDB, connection modes, migration patterns |
+| @ref tutorial_backends | SQLite vs PostgreSQL vs MongoDB vs Redis, connection modes, migration patterns |
 | @ref faq | Backend selection, pooling, isolation levels, multi-tenancy, async, and more |
 | @ref troubleshooting | Connection failures, deadlocks, ORM mistakes, slow queries, migration drift |
 
@@ -235,7 +235,7 @@ the monitoring layer and the application layer:
 | common_system | 0 | Foundation: Result\<T\>, IExecutor, ILogger | https://github.com/kcenon/common_system |
 | thread_system | 1 | Async execution and thread pooling | https://github.com/kcenon/thread_system |
 | container_system | 1 | Data serialization format | https://github.com/kcenon/container_system |
-| monitoring_system | 2 | Performance observability | https://github.com/kcenon/monitoring_system |
+| monitoring_system | 3 | Performance observability (optional) | https://github.com/kcenon/monitoring_system |
 | **database_system** | **3** | **This project** | https://github.com/kcenon/database_system |
 | network_system | 4 | Network communication layer | https://github.com/kcenon/network_system |
 | pacs_system | 5 | Full ecosystem consumer | https://github.com/kcenon/pacs_system |

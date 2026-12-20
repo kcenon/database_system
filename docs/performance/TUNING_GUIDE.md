@@ -132,4 +132,5 @@ checkpoint_completion_target = 0.9
 
 - POSTGRESQL_TUNING.md <!-- TODO: PostgreSQL specific tuning -->
 - SQLITE_TUNING.md <!-- TODO: SQLite specific tuning -->
-- [BENCHMARKS.md](BENCHMARKS.md) - Performance benchmark results
+- [BENCHMARKS.md](../BENCHMARKS.md) - Performance benchmark results
+- [BASELINE.md](BASELINE.md) - Measured performance baseline metrics

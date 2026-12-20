@@ -391,7 +391,7 @@ std::optional<User> get_user(int64_t user_id) {
 }
 ```
 
-> **Note**: For production deployments with multiple database types, use ProxyMode with `database_server` middleware for centralized connection management. See [migration/database_base.md](../migration/database_base.md). <!-- TODO: dedicated proxy-mode.md -->
+> **Note**: For in-process thread-safe connection pooling across backends, see [advanced/POOLING.md](POOLING.md) (`#568`). For Result-based API migration, see [migration/legacy_api.md](../migration/legacy_api.md).
 
 ---
 
@@ -864,8 +864,8 @@ Database migrations are critical operations that require careful planning, testi
 
 ### Additional Resources
 
-- [ARCHITECTURE.md](ARCHITECTURE.md) - System architecture overview
-- [STRUCTURE.md](STRUCTURE.md) - Project directory structure
+- [ARCHITECTURE.md](../ARCHITECTURE.md) - System architecture overview
+- [PROJECT_STRUCTURE.md](../PROJECT_STRUCTURE.md) - Project directory structure
 - [API_REFERENCE.md](../API_REFERENCE.md) - Complete API documentation
 - [examples/tutorials/](../../examples/tutorials/) - Example migrations and usage patterns
 

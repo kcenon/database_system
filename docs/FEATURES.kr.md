@@ -1,8 +1,8 @@
 ---
 doc_id: "DBS-FEAT-001"
 doc_title: "Database System 기능"
-doc_version: "1.0.0"
-doc_date: "2026-04-04"
+doc_version: "2.0.0"
+doc_date: "2026-12-20"
 doc_status: "Released"
 project: "database_system"
 category: "FEAT"
@@ -14,8 +14,8 @@ category: "FEAT"
 
 **언어:** [English](FEATURES.md) | **한국어**
 
-**최종 업데이트**: 2026-02-08
-**버전**: 0.4.0.0
+**최종 업데이트**: 2026-12-20
+**버전**: 2.0.0
 
 이 문서는 database_system의 모든 기능, 백엔드 구현 및 기능에 대한 포괄적인 세부 정보를 제공합니다.
 
@@ -27,11 +27,11 @@ category: "FEAT"
 - [ORM 프레임워크](#orm-프레임워크)
 - [연결 풀링](#연결-풀링)
 - [쿼리 빌더](#쿼리-빌더)
-- [탄력적 연결](#탄력적-연결)
+- [탄력적 연결 (제거됨)](#탄력적-연결-제거됨)
 - [엔터프라이즈 보안](#엔터프라이즈-보안)
 - [성능 모니터링](#성능-모니터링)
 - [비동기 작업](#비동기-작업)
-- [프록시 모드](#프록시-모드)
+- [프록시 모드 (스텁)](#프록시-모드-스텁)
 - [통합 데이터베이스 시스템](#통합-데이터베이스-시스템)
 - [common_system 통합](#common_system-통합)
 - [C++20 모듈](#c20-모듈)
@@ -44,8 +44,8 @@ database_system은 일관된 API로 여러 데이터베이스 백엔드에 대�
 
 ### PostgreSQL 백엔드
 
-**상태**: ✅ 완전 지원
-**구현**: `postgres_manager.h/cpp`
+**상태**: ✅ 완전 지원 (안정화)
+**구현**: `include/kcenon/database/backends/postgresql_backend.h` (`backends::postgresql_backend`)
 
 **기능**:
 - 고급 쿼리를 통한 JSONB 데이터 타입 지원
@@ -99,8 +99,8 @@ auto cte_result = db.create_query_builder(database_types::postgres)
 
 ### SQLite 백엔드
 
-**상태**: ✅ 완전 지원
-**구현**: `sqlite/sqlite_manager.h/cpp`
+**상태**: ✅ 완전 지원 (안정화)
+**구현**: `include/kcenon/database/backends/sqlite_backend.h` (`backends::sqlite_backend`)
 
 **기능**:
 - 동시성을 위한 WAL (Write-Ahead Logging) 모드
@@ -116,7 +116,7 @@ auto cte_result = db.create_query_builder(database_types::postgres)
 ### MongoDB 백엔드
 
 **상태**: 🧪 실험적 (기본 비활성화)
-**구현**: `mongodb/mongodb_manager.h/cpp`
+**구현**: `include/kcenon/database/backends/mongodb_backend.h` (`backends::mongodb_backend`)
 
 > ⚠️ **실험적**: MongoDB 지원은 기능적이지만 실험적입니다. CMake 옵션 `USE_MONGODB=ON`으로 활성화하세요.
 
@@ -134,7 +134,7 @@ auto cte_result = db.create_query_builder(database_types::postgres)
 ### Redis 백엔드
 
 **상태**: 🧪 실험적 (기본 비활성화)
-**구현**: `redis/redis_manager.h/cpp`
+**구현**: `include/kcenon/database/backends/redis_backend.h` (`backends::redis_backend`)
 
 > ⚠️ **실험적**: Redis 지원은 기능적이지만 실험적입니다. CMake 옵션 `USE_REDIS=ON`으로 활성화하세요.
 
@@ -398,75 +398,54 @@ class User : public entity_base {
 
 ## 연결 풀링
 
-**상태**: ✅ 완전 지원
-**구현**: `pool/connection_pool.h/cpp`
+**상태**: ✅ 구현 완료 (`#568`, v2.0.0)
+**구현**: `include/kcenon/database/core/connection_pool.h`, `src/core/connection_pool.cpp`
+
+`kcenon::database::core::pool::connection_pool`은 모든 `database_backend` 구현체에 적용할 수 있는 백엔드 무관 스레드 안전 로컬 커넥션 풀을 제공합니다. 생성자는 private이며 `pool::connection_pool::create()`로 생성하고, 이동 전용 RAII 대여 핸들 `pooled_connection`을 반환합니다.
 
 ### 기본 사용
 
 ```cpp
-// 연결 풀 구성
-auto pool = create_connection_pool(database_types::postgres, {
-    .min_connections = 5,
-    .max_connections = 50,
-    .connection_timeout = std::chrono::seconds(30),
-    .idle_timeout = std::chrono::minutes(5),
-    .health_check_interval = std::chrono::seconds(60),
-    .connection_string = "host=localhost port=5432 dbname=mydb user=admin password=secret"
-});
+#include <kcenon/database/core/backend_registry.h>
+#include <kcenon/database/core/connection_pool.h>
 
-// 풀에서 연결 획득
-auto conn = pool->acquire();
-if (conn) {
-    auto result = conn->execute_query("SELECT * FROM users");
-    // 연결은 스코프 종료 시 자동으로 풀에 반환됨
-}
+using namespace kcenon::database::core;
+
+pool::pool_config cfg;
+cfg.min_size = 2;
+cfg.max_size = 16;
+cfg.acquire_timeout = std::chrono::seconds(5);
+cfg.validate_on_acquire = true;
+
+connection_config db_cfg;
+db_cfg.database = ":memory:";
+
+auto pool = pool::connection_pool::create(
+    cfg,
+    [db_cfg]() -> std::unique_ptr<database_backend> {
+        auto backend = backend_registry::instance().create("sqlite");
+        if (!backend || backend->initialize(db_cfg).is_err()) {
+            return nullptr;
+        }
+        return backend;
+    });
+
+if (auto lease = pool->acquire(); lease.is_ok()) {
+    auto result = lease.value()->select_query("SELECT 1");
+    (void)result;
+} // pooled_connection 스코프 종료 시 자동 반납
+
+auto stats = pool->stats();
 ```
 
-### 고급 기능
+### 주요 기능
 
-- **동적 크기 조정**: 부하에 따른 자동 확장/축소
-- **상태 검사**: 유휴 연결의 주기적 검증
-- **연결 폐기**: 수명이 다한 연결 자동 제거
-- **모니터링 통합**: 풀 메트릭 수집 및 내보내기
+- **상한 크기 관리**: `min_size` 사전 예열 및 `max_size`까지 지연 확장
+- **LIFO 유휴 큐**: 최근 사용 연결 우선 재사용 및 `acquire_timeout` 백프레셔
+- **손상 연결 자동 교체**: `validate_on_acquire` 및 `lease.mark_broken()`으로 비정상 연결 폐기 및 대체 생성
+- **스냅샷 통계**: `stats()`를 통한 `total_connections`, `idle_connections`, `active_connections`, `waiters`, `total_acquires`, `acquire_timeouts`, `failed_creations`, `replaced_connections` 조회
 
-### 우선순위 기반 획득
-
-```cpp
-// 중요 작업을 위한 높은 우선순위 연결
-auto critical_conn = pool->acquire_connection(connection_priority::high);
-
-// 일반 우선순위 (기본값)
-auto normal_conn = pool->acquire_connection(connection_priority::normal);
-
-// 백그라운드 작업을 위한 낮은 우선순위
-auto background_conn = pool->acquire_connection(connection_priority::low);
-```
-
-### 상태 모니터링
-
-```cpp
-// 풀 통계 조회
-auto stats = pool->get_statistics();
-std::cout << "활성 연결: " << stats.active_connections << std::endl;
-std::cout << "사용 가능: " << stats.available_connections << std::endl;
-std::cout << "평균 획득 시간: " << stats.avg_acquisition_time.count() << "ns" << std::endl;
-
-// 풀 상태 검사
-if (pool->is_healthy()) {
-    std::cout << "풀 상태 정상" << std::endl;
-}
-```
-
-### 정상 종료
-
-```cpp
-// 취소 토큰을 사용한 정상 종료
-auto shutdown_token = std::make_shared<cancellation_token>();
-pool->set_cancellation_token(shutdown_token);
-
-// 종료 시: 활성 연결 대기, 새 요청 거부
-pool->shutdown();
-```
+자세한 내용은 [advanced/POOLING.md](advanced/POOLING.md) 및 [FEATURES_POOLING_SECURITY.md](FEATURES_POOLING_SECURITY.md)를 참조하세요.
 
 ---
 
@@ -613,51 +592,9 @@ auto redis_zadd = db.create_query_builder(database_types::redis)
 
 ---
 
-## 탄력적 연결
+## 탄력적 연결 (제거됨)
 
-**상태**: ✅ 완전 지원
-**구현**: `resilience/circuit_breaker.h`, `resilience/retry_policy.h`
-
-### 회로 차단기 패턴
-
-```cpp
-// 회로 차단기 구성
-circuit_breaker_config config {
-    .failure_threshold = 5,           // 5회 실패 후 열림
-    .success_threshold = 3,           // 3회 성공 후 닫힘
-    .timeout = std::chrono::seconds(30),
-    .half_open_max_calls = 3
-};
-
-auto breaker = create_circuit_breaker(config);
-
-// 회로 차단기 사용
-auto result = breaker->execute([&]() {
-    return db.execute_query("SELECT 1");
-});
-
-if (result) {
-    // 쿼리 성공
-} else if (breaker->is_open()) {
-    // 회로 열림 - 대체 로직 수행
-}
-```
-
-### 재시도 정책
-
-```cpp
-retry_policy policy {
-    .max_retries = 3,
-    .initial_delay = std::chrono::milliseconds(100),
-    .max_delay = std::chrono::seconds(5),
-    .backoff_multiplier = 2.0,
-    .jitter_factor = 0.1
-};
-
-auto result = execute_with_retry(policy, [&]() {
-    return db.execute_query("INSERT INTO logs VALUES (...)");
-});
-```
+**상태**: **제거됨 (Phase 4.3)** — 기존 `connection_health_monitor` 및 `resilient_database_connection` 래퍼 클래스는 제거되었습니다. 연결 유효성 검사와 손상된 연결 자동 교체는 `core::pool::connection_pool` (`pool_config::validate_on_acquire`, `pooled_connection::mark_broken()`, `#568`)을 사용하세요.
 
 ---
 
@@ -954,33 +891,10 @@ std::cout << "삽입됨: " << batch_result.inserted_count << " 행" << std::endl
 
 ---
 
-## 프록시 모드
+## 프록시 모드 (스텁)
 
-**상태**: ✅ 완전 지원 (Phase 4.1)
-**구현**: `proxy/proxy_config.h`, `proxy/proxy_connector.h`
-
-프록시 모드는 데이터베이스에 직접 연결하는 대신 database_server 미들웨어를 통해 연결할 수 있게 합니다. 중앙화된 연결 관리, 보안 적용 및 로드 밸런싱을 지원합니다.
-
-```cpp
-#include <database/proxy/proxy_config.h>
-
-database::proxy::proxy_connection_config config;
-config.server_host = "db-gateway.internal";
-config.server_port = 9432;
-config.auth_token = "client-token-xyz";
-config.connection_timeout = std::chrono::milliseconds{5000};
-config.query_timeout = std::chrono::milliseconds{30000};
-config.retry_count = 3;
-config.use_tls = true;
-
-// mTLS (상호 TLS) 지원
-config.client_cert_path = "/etc/ssl/client.crt";
-config.client_key_path = "/etc/ssl/client.key";
-
-// 프록시 모드 설정
-manager->set_connection_mode(connection_mode::proxy);
-manager->configure_proxy(config);
-```
+**상태**: 스텁 전용 (`database_server` 기반 서버 측 풀링 미구현)
+**참고**: 로컬 스레드 안전 커넥션 풀링은 `core::pool::connection_pool` (`<kcenon/database/core/connection_pool.h>`, `#568`)에서 직접 제공됩니다.
 
 ---
 
@@ -1099,29 +1013,17 @@ if (result.is_ok()) {
 
 ## 성능 특성
 
-### 벤치마크 결과
-
-| 작업 | 처리량 | 지연시간 (p50) | 지연시간 (p99) |
-|------|--------|----------------|----------------|
-| 단순 SELECT | 50K ops/s | 0.2ms | 1.5ms |
-| 인덱스 조회 | 100K ops/s | 0.1ms | 0.5ms |
-| INSERT (단일) | 20K ops/s | 0.5ms | 2.0ms |
-| 대량 INSERT (배치) | 100K rows/s | - | - |
-| 트랜잭션 | 10K tx/s | 1.0ms | 5.0ms |
+최신 실측 벤치마크 및 베이스라인 지표는 [BENCHMARKS.kr.md](BENCHMARKS.kr.md) 및 [performance/BASELINE.kr.md](performance/BASELINE.kr.md) (`v2.2.0`, `2026-12-20`)를 참조하세요.
 
 ### 최적화 팁
 
-1. **연결 풀 사용**: 연결 생성 오버헤드 제거
-2. **준비된 문 사용**: SQL 파싱 비용 절감
-3. **배치 작업 사용**: 네트워크 왕복 최소화
-4. **인덱스 최적화**: 쿼리 성능 향상
-5. **비동기 작업 활용**: 처리량 극대화
+1. **커넥션 풀 사용**: `core::pool::connection_pool`을 통한 연결 재사용 (`#568`)
+2. **준비된 문 사용**: `select_prepared` / `execute_prepared`로 파싱 비용 절감
+3. **배치/트랜잭션 사용**: 단일 트랜잭션 내 다중 연산으로 왕복 비용 최소화
+4. **인덱스 최적화**: 조회 패턴에 맞는 인덱스 설계
+5. **비동기 작업 활용**: `async_executor` (`typed_future_job`) 및 `async_database` 활용
 
 ---
 
-**최종 업데이트**: 2026-02-08
-**버전**: 0.4.0.0
-
----
-
-Made with ❤️ by 🍀☀🌕🌥 🌊
+**최종 업데이트**: 2026-12-20
+**버전**: 2.0.0

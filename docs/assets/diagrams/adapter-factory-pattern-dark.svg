@@ -1,0 +1,123 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 523" width="840" height="523" role="img" aria-label="Adapter &amp; Backend Factory Pattern">
+  <title>Adapter &amp; Backend Factory Pattern</title>
+  <defs>
+    <filter id="shadow" x="-4%" y="-4%" width="108%" height="114%">
+      <feDropShadow dx="0" dy="1.5" stdDeviation="2" flood-color="#000000" flood-opacity="0.40"/>
+    </filter>
+    <marker id="arrow-indigo" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#818cf8"/>
+    </marker>
+    <marker id="arrow-blue" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#60a5fa"/>
+    </marker>
+    <marker id="arrow-teal" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#2dd4bf"/>
+    </marker>
+    <marker id="arrow-amber" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#fbbf24"/>
+    </marker>
+    <marker id="arrow-emerald" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#34d399"/>
+    </marker>
+    <marker id="arrow-purple" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#c084fc"/>
+    </marker>
+    <marker id="arrow-rose" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#fb7185"/>
+    </marker>
+    <marker id="arrow-slate" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#94a3b8"/>
+    </marker>
+  </defs>
+  <rect width="840" height="523" rx="12" fill="#0f172a" stroke="#334155" stroke-width="1"/>
+  <text x="24" y="34" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="16" font-weight="700" fill="#f8fafc">Adapter &amp; Backend Factory Pattern</text>
+  <text x="24" y="54" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="12" fill="#94a3b8">Zero-circular-dependency isolation for optional ecosystem integrations</text>
+  <g class="dg-pill">
+    <rect x="742.6" y="20" width="73.4" height="20" rx="10" fill="#0f172a" stroke="#60a5fa" stroke-width="1"/>
+    <text x="779.3" y="33.5" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="10" font-weight="600" fill="#dbeafe" text-anchor="middle">Runtime DI</text>
+  </g>
+  <g class="dg-pill">
+    <rect x="628.4" y="20" width="106.2" height="20" rx="10" fill="#0f172a" stroke="#34d399" stroke-width="1"/>
+    <text x="681.5" y="33.5" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="10" font-weight="600" fill="#d1fae5" text-anchor="middle">Adapter Pattern</text>
+  </g>
+  <line x1="24" y1="66" x2="816" y2="66" stroke="#334155" stroke-width="1"/>
+  <g class="dg-container">
+    <rect x="24" y="78" width="792" height="133" rx="10" fill="#1e1b4b" stroke="#818cf8" stroke-width="1.5" filter="url(#shadow)"/>
+    <path d="M34,78 h772 a10,10 0 0 1 10,10 v18 h-792 v-18 a10,10 0 0 1 10,-10 z" fill="#312e81" opacity="0.90"/>
+    <line x1="24" y1="106" x2="816" y2="106" stroke="#818cf8" stroke-width="0.8" opacity="0.45"/>
+    <text x="38" y="96.5" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="12.5" font-weight="700" fill="#e0e7ff">Adapter Facade Layer (integrated/adapters/)</text>
+  </g>
+  <g class="dg-card">
+    <rect x="38" y="116" width="246.7" height="81" rx="10" fill="#1e1b4b" stroke="#818cf8" stroke-width="1.5" filter="url(#shadow)"/>
+    <path d="M48,116 h226.7 a10,10 0 0 1 10,10 v18 h-246.7 v-18 a10,10 0 0 1 10,-10 z" fill="#312e81" opacity="0.90"/>
+    <line x1="38" y1="144" x2="284.7" y2="144" stroke="#818cf8" stroke-width="0.8" opacity="0.45"/>
+    <text x="52" y="134.5" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="12.5" font-weight="700" fill="#e0e7ff">monitoring_adapter</text>
+    <text x="52" y="160" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="11" fill="#e2e8f0">Metric &amp; query tracking</text>
+    <text x="52" y="176.5" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="11" fill="#e2e8f0">Monitoring facade</text>
+  </g>
+  <g class="dg-card">
+    <rect x="296.7" y="116" width="246.7" height="81" rx="10" fill="#1e1b4b" stroke="#818cf8" stroke-width="1.5" filter="url(#shadow)"/>
+    <path d="M306.7,116 h226.7 a10,10 0 0 1 10,10 v18 h-246.7 v-18 a10,10 0 0 1 10,-10 z" fill="#312e81" opacity="0.90"/>
+    <line x1="296.7" y1="144" x2="543.3" y2="144" stroke="#818cf8" stroke-width="0.8" opacity="0.45"/>
+    <text x="310.7" y="134.5" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="12.5" font-weight="700" fill="#e0e7ff">thread_adapter</text>
+    <text x="310.7" y="160" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="11" fill="#e2e8f0">Async task submission</text>
+    <text x="310.7" y="176.5" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="11" fill="#e2e8f0">Pool lifecycle</text>
+  </g>
+  <g class="dg-card">
+    <rect x="555.3" y="116" width="246.7" height="81" rx="10" fill="#1e1b4b" stroke="#818cf8" stroke-width="1.5" filter="url(#shadow)"/>
+    <path d="M565.3,116 h226.7 a10,10 0 0 1 10,10 v18 h-246.7 v-18 a10,10 0 0 1 10,-10 z" fill="#312e81" opacity="0.90"/>
+    <line x1="555.3" y1="144" x2="802" y2="144" stroke="#818cf8" stroke-width="0.8" opacity="0.45"/>
+    <text x="569.3" y="134.5" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="12.5" font-weight="700" fill="#e0e7ff">logger_adapter</text>
+    <text x="569.3" y="160" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="11" fill="#e2e8f0">Structured log routing</text>
+    <text x="569.3" y="176.5" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="11" fill="#e2e8f0">Slow-query alerts</text>
+  </g>
+  <path d="M 420 211 L 420 227" fill="none" stroke="#94a3b8" stroke-width="1.6" marker-end="url(#arrow-slate)"/>
+  <g class="dg-card">
+    <rect x="24" y="229" width="792" height="64.5" rx="10" fill="#172554" stroke="#60a5fa" stroke-width="1.5" filter="url(#shadow)"/>
+    <path d="M34,229 h772 a10,10 0 0 1 10,10 v18 h-792 v-18 a10,10 0 0 1 10,-10 z" fill="#1e3a8a" opacity="0.90"/>
+    <line x1="24" y1="257" x2="816" y2="257" stroke="#60a5fa" stroke-width="0.8" opacity="0.45"/>
+    <text x="38" y="247.5" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="12.5" font-weight="700" fill="#dbeafe">Factory Selection &amp; Backend Interface</text>
+    <text x="38" y="273" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="11" fill="#e2e8f0">Abstract interfaces: monitoring_backend | thread_backend | logger_backend</text>
+  </g>
+  <path d="M 420 293.5 L 420 309.5" fill="none" stroke="#94a3b8" stroke-width="1.6" marker-end="url(#arrow-slate)"/>
+  <g class="dg-container">
+    <rect x="24" y="311.5" width="792" height="149.5" rx="10" fill="#042f2e" stroke="#2dd4bf" stroke-width="1.5" filter="url(#shadow)"/>
+    <path d="M34,311.5 h772 a10,10 0 0 1 10,10 v18 h-792 v-18 a10,10 0 0 1 10,-10 z" fill="#115e59" opacity="0.90"/>
+    <line x1="24" y1="339.5" x2="816" y2="339.5" stroke="#2dd4bf" stroke-width="0.8" opacity="0.45"/>
+    <text x="38" y="330" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="12.5" font-weight="700" fill="#ccfbf1">Concrete Backend Implementations (integrated/adapters/backends/)</text>
+  </g>
+  <g class="dg-card">
+    <rect x="38" y="349.5" width="246.7" height="97.5" rx="10" fill="#022c22" stroke="#34d399" stroke-width="1.5" filter="url(#shadow)"/>
+    <path d="M48,349.5 h226.7 a10,10 0 0 1 10,10 v18 h-246.7 v-18 a10,10 0 0 1 10,-10 z" fill="#065f46" opacity="0.90"/>
+    <line x1="38" y1="377.5" x2="284.7" y2="377.5" stroke="#34d399" stroke-width="0.8" opacity="0.45"/>
+    <text x="52" y="368" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="12.5" font-weight="700" fill="#d1fae5">System / Common Backends</text>
+    <text x="52" y="393.5" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="11" fill="#e2e8f0">system_monitoring_backend</text>
+    <text x="52" y="410" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="11" fill="#e2e8f0">common_logger_backend</text>
+    <text x="52" y="426.5" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="11" fill="#e2e8f0">(Optional ecosystem deps)</text>
+  </g>
+  <g class="dg-card">
+    <rect x="296.7" y="349.5" width="246.7" height="97.5" rx="10" fill="#042f2e" stroke="#2dd4bf" stroke-width="1.5" filter="url(#shadow)"/>
+    <path d="M306.7,349.5 h226.7 a10,10 0 0 1 10,10 v18 h-246.7 v-18 a10,10 0 0 1 10,-10 z" fill="#115e59" opacity="0.90"/>
+    <line x1="296.7" y1="377.5" x2="543.3" y2="377.5" stroke="#2dd4bf" stroke-width="0.8" opacity="0.45"/>
+    <text x="310.7" y="368" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="12.5" font-weight="700" fill="#ccfbf1">Fallback Backends (Default)</text>
+    <text x="310.7" y="393.5" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="11" fill="#e2e8f0">fallback_monitoring_backend</text>
+    <text x="310.7" y="410" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="11" fill="#e2e8f0">fallback_thread_backend</text>
+    <text x="310.7" y="426.5" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="11" fill="#e2e8f0">fallback_logger_backend</text>
+  </g>
+  <g class="dg-card">
+    <rect x="555.3" y="349.5" width="246.7" height="97.5" rx="10" fill="#1e293b" stroke="#94a3b8" stroke-width="1.5" stroke-dasharray="6,4" filter="url(#shadow)"/>
+    <path d="M565.3,349.5 h226.7 a10,10 0 0 1 10,10 v18 h-246.7 v-18 a10,10 0 0 1 10,-10 z" fill="#334155" opacity="0.90"/>
+    <line x1="555.3" y1="377.5" x2="802" y2="377.5" stroke="#94a3b8" stroke-width="0.8" opacity="0.45"/>
+    <text x="569.3" y="368" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="12.5" font-weight="700" fill="#f1f5f9">Null Backends (Testing)</text>
+    <text x="569.3" y="393.5" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="11" fill="#cbd5e1">null_monitoring_backend</text>
+    <text x="569.3" y="410" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="11" fill="#cbd5e1">null_thread_backend</text>
+    <text x="569.3" y="426.5" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="11" fill="#cbd5e1">null_logger_backend</text>
+  </g>
+  <g class="dg-legend">
+    <rect x="24" y="475" width="792" height="32" rx="8" fill="#1e293b" stroke="#334155" stroke-width="1"/>
+    <line x1="40" y1="491" x2="66" y2="491" stroke="#2dd4bf" stroke-width="1.8" marker-end="url(#arrow-teal)"/>
+    <text x="74" y="494.5" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="10.5" fill="#cbd5e1">Interface realization / delegation</text>
+    <line x1="282.8" y1="491" x2="308.8" y2="491" stroke="#94a3b8" stroke-width="1.8" stroke-dasharray="5,3" marker-end="url(#arrow-slate)"/>
+    <text x="316.8" y="494.5" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="10.5" fill="#cbd5e1">No-op isolation backend for unit testing</text>
+  </g>
+</svg>

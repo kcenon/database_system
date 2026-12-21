@@ -3,10 +3,12 @@ doc_id: "DBS-GUID-008"
 doc_title: "Backend Usage Analysis Report"
 doc_version: "1.0.0"
 doc_date: "2026-04-04"
-doc_status: "Released"
+doc_status: "Deprecated"
 project: "database_system"
 category: "GUID"
 ---
+
+> **Deprecated / Archived**: Historical backend usage analysis (Issue #335, 2026-01-22) superseded by [docs/BACKENDS.md](../../BACKENDS.md).
 
 # Backend Usage Analysis Report
 

@@ -227,5 +227,5 @@ db->connect(conn_string);
 ## See Also
 
 - [API Reference](../API_REFERENCE.md) - Complete API documentation
-- [database_base Migration](database_base.md) - Migrating from database_base to database_backend
+- [Connection Pool](../advanced/POOLING.md) - Local `connection_pool` design and usage (`#568`)
 - [Architecture](../ARCHITECTURE.md) - System architecture overview

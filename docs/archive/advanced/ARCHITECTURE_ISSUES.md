@@ -3,10 +3,12 @@ doc_id: "DBS-ARCH-005"
 doc_title: "Architecture Issues - Phase 0 Identification"
 doc_version: "1.0.0"
 doc_date: "2026-04-04"
-doc_status: "Released"
+doc_status: "Deprecated"
 project: "database_system"
 category: "ARCH"
 ---
+
+> **Deprecated / Archived**: Historical Phase 0 issue tracking document superseded by GitHub Issues and [docs/ARCHITECTURE.md](../../ARCHITECTURE.md).
 
 # Architecture Issues - Phase 0 Identification
 

@@ -1,0 +1,167 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 822.5" width="840" height="822.5" role="img" aria-label="Unified Database System Layers">
+  <title>Unified Database System Layers</title>
+  <defs>
+    <filter id="shadow" x="-4%" y="-4%" width="108%" height="114%">
+      <feDropShadow dx="0" dy="1.5" stdDeviation="2" flood-color="#000000" flood-opacity="0.40"/>
+    </filter>
+    <marker id="arrow-indigo" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#818cf8"/>
+    </marker>
+    <marker id="arrow-blue" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#60a5fa"/>
+    </marker>
+    <marker id="arrow-teal" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#2dd4bf"/>
+    </marker>
+    <marker id="arrow-amber" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#fbbf24"/>
+    </marker>
+    <marker id="arrow-emerald" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#34d399"/>
+    </marker>
+    <marker id="arrow-purple" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#c084fc"/>
+    </marker>
+    <marker id="arrow-rose" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#fb7185"/>
+    </marker>
+    <marker id="arrow-slate" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#94a3b8"/>
+    </marker>
+  </defs>
+  <rect width="840" height="822.5" rx="12" fill="#0f172a" stroke="#334155" stroke-width="1"/>
+  <text x="24" y="34" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="16" font-weight="700" fill="#f8fafc">Unified Database System Layers</text>
+  <text x="24" y="54" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="12" fill="#94a3b8">kcenon::database::integrated adapter coordination and core backend stack</text>
+  <g class="dg-pill">
+    <rect x="692.2" y="20" width="123.8" height="20" rx="10" fill="#0f172a" stroke="#818cf8" stroke-width="1"/>
+    <text x="754.1" y="33.5" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="10" font-weight="600" fill="#e0e7ff" text-anchor="middle">No-Throw Result&lt;T&gt;</text>
+  </g>
+  <g class="dg-pill">
+    <rect x="603.2" y="20" width="81" height="20" rx="10" fill="#0f172a" stroke="#60a5fa" stroke-width="1"/>
+    <text x="643.7" y="33.5" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="10" font-weight="600" fill="#dbeafe" text-anchor="middle">integrated/</text>
+  </g>
+  <line x1="24" y1="66" x2="816" y2="66" stroke="#334155" stroke-width="1"/>
+  <g class="dg-card">
+    <rect x="24" y="78" width="792" height="64.5" rx="10" fill="#2e1065" stroke="#c084fc" stroke-width="1.5" filter="url(#shadow)"/>
+    <path d="M34,78 h772 a10,10 0 0 1 10,10 v18 h-792 v-18 a10,10 0 0 1 10,-10 z" fill="#581c87" opacity="0.90"/>
+    <line x1="24" y1="106" x2="816" y2="106" stroke="#c084fc" stroke-width="0.8" opacity="0.45"/>
+    <text x="38" y="96.5" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="12.5" font-weight="700" fill="#f3e8ff">Application Code</text>
+    <text x="38" y="122" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="11" fill="#e2e8f0">Zero-config unified_database_system or unified_database_system::create_builder()</text>
+  </g>
+  <path d="M 420 142.5 L 420 158.5" fill="none" stroke="#94a3b8" stroke-width="1.6" marker-end="url(#arrow-slate)"/>
+  <g class="dg-container">
+    <rect x="24" y="160.5" width="792" height="133" rx="10" fill="#172554" stroke="#60a5fa" stroke-width="1.5" filter="url(#shadow)"/>
+    <path d="M34,160.5 h772 a10,10 0 0 1 10,10 v18 h-792 v-18 a10,10 0 0 1 10,-10 z" fill="#1e3a8a" opacity="0.90"/>
+    <line x1="24" y1="188.5" x2="816" y2="188.5" stroke="#60a5fa" stroke-width="0.8" opacity="0.45"/>
+    <text x="38" y="179" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="12.5" font-weight="700" fill="#dbeafe">unified_database_system (Public Entry Point)</text>
+  </g>
+  <g class="dg-card">
+    <rect x="38" y="198.5" width="246.7" height="81" rx="10" fill="#172554" stroke="#60a5fa" stroke-width="1.5" filter="url(#shadow)"/>
+    <path d="M48,198.5 h226.7 a10,10 0 0 1 10,10 v18 h-246.7 v-18 a10,10 0 0 1 10,-10 z" fill="#1e3a8a" opacity="0.90"/>
+    <line x1="38" y1="226.5" x2="284.7" y2="226.5" stroke="#60a5fa" stroke-width="0.8" opacity="0.45"/>
+    <text x="52" y="217" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="12.5" font-weight="700" fill="#dbeafe">Builder &amp; Config</text>
+    <text x="52" y="242.5" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="11" fill="#e2e8f0">unified_db_config</text>
+    <text x="52" y="259" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="11" fill="#e2e8f0">create_builder().build()</text>
+  </g>
+  <g class="dg-card">
+    <rect x="296.7" y="198.5" width="246.7" height="81" rx="10" fill="#172554" stroke="#60a5fa" stroke-width="1.5" filter="url(#shadow)"/>
+    <path d="M306.7,198.5 h226.7 a10,10 0 0 1 10,10 v18 h-246.7 v-18 a10,10 0 0 1 10,-10 z" fill="#1e3a8a" opacity="0.90"/>
+    <line x1="296.7" y1="226.5" x2="543.3" y2="226.5" stroke="#60a5fa" stroke-width="0.8" opacity="0.45"/>
+    <text x="310.7" y="217" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="12.5" font-weight="700" fill="#dbeafe">Sync &amp; Async Queries</text>
+    <text x="310.7" y="242.5" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="11" fill="#e2e8f0">execute() / select()</text>
+    <text x="310.7" y="259" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="11" fill="#e2e8f0">execute_async()</text>
+  </g>
+  <g class="dg-card">
+    <rect x="555.3" y="198.5" width="246.7" height="81" rx="10" fill="#172554" stroke="#60a5fa" stroke-width="1.5" filter="url(#shadow)"/>
+    <path d="M565.3,198.5 h226.7 a10,10 0 0 1 10,10 v18 h-246.7 v-18 a10,10 0 0 1 10,-10 z" fill="#1e3a8a" opacity="0.90"/>
+    <line x1="555.3" y1="226.5" x2="802" y2="226.5" stroke="#60a5fa" stroke-width="0.8" opacity="0.45"/>
+    <text x="569.3" y="217" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="12.5" font-weight="700" fill="#dbeafe">Transactions &amp; Health</text>
+    <text x="569.3" y="242.5" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="11" fill="#e2e8f0">in_transaction()</text>
+    <text x="569.3" y="259" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="11" fill="#e2e8f0">get_metrics() / check_health()</text>
+  </g>
+  <path d="M 420 293.5 L 420 309.5" fill="none" stroke="#94a3b8" stroke-width="1.6" marker-end="url(#arrow-slate)"/>
+  <g class="dg-card">
+    <rect x="24" y="311.5" width="792" height="64.5" rx="10" fill="#042f2e" stroke="#2dd4bf" stroke-width="1.5" filter="url(#shadow)"/>
+    <path d="M34,311.5 h772 a10,10 0 0 1 10,10 v18 h-792 v-18 a10,10 0 0 1 10,-10 z" fill="#115e59" opacity="0.90"/>
+    <line x1="24" y1="339.5" x2="816" y2="339.5" stroke="#2dd4bf" stroke-width="0.8" opacity="0.45"/>
+    <text x="38" y="330" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="12.5" font-weight="700" fill="#ccfbf1">database_coordinator (Lifecycle &amp; Health Aggregation)</text>
+    <text x="38" y="355.5" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="11" fill="#e2e8f0">Coordinates adapter initialization, shutdown, and aggregate health checks</text>
+  </g>
+  <path d="M 420 376 L 420 392" fill="none" stroke="#94a3b8" stroke-width="1.6" marker-end="url(#arrow-slate)"/>
+  <g class="dg-container">
+    <rect x="24" y="394" width="792" height="133" rx="10" fill="#022c22" stroke="#34d399" stroke-width="1.5" filter="url(#shadow)"/>
+    <path d="M34,394 h772 a10,10 0 0 1 10,10 v18 h-792 v-18 a10,10 0 0 1 10,-10 z" fill="#065f46" opacity="0.90"/>
+    <line x1="24" y1="422" x2="816" y2="422" stroke="#34d399" stroke-width="0.8" opacity="0.45"/>
+    <text x="38" y="412.5" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="12.5" font-weight="700" fill="#d1fae5">Integration Adapters (Zero Circular Dependency)</text>
+  </g>
+  <g class="dg-card">
+    <rect x="38" y="432" width="246.7" height="81" rx="10" fill="#022c22" stroke="#34d399" stroke-width="1.5" filter="url(#shadow)"/>
+    <path d="M48,432 h226.7 a10,10 0 0 1 10,10 v18 h-246.7 v-18 a10,10 0 0 1 10,-10 z" fill="#065f46" opacity="0.90"/>
+    <line x1="38" y1="460" x2="284.7" y2="460" stroke="#34d399" stroke-width="0.8" opacity="0.45"/>
+    <text x="52" y="450.5" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="12.5" font-weight="700" fill="#d1fae5">logger_adapter</text>
+    <text x="52" y="476" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="11" fill="#e2e8f0">common / fallback / null</text>
+    <text x="52" y="492.5" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="11" fill="#e2e8f0">Query &amp; slow-query logs</text>
+  </g>
+  <g class="dg-card">
+    <rect x="296.7" y="432" width="246.7" height="81" rx="10" fill="#022c22" stroke="#34d399" stroke-width="1.5" filter="url(#shadow)"/>
+    <path d="M306.7,432 h226.7 a10,10 0 0 1 10,10 v18 h-246.7 v-18 a10,10 0 0 1 10,-10 z" fill="#065f46" opacity="0.90"/>
+    <line x1="296.7" y1="460" x2="543.3" y2="460" stroke="#34d399" stroke-width="0.8" opacity="0.45"/>
+    <text x="310.7" y="450.5" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="12.5" font-weight="700" fill="#d1fae5">monitoring_adapter</text>
+    <text x="310.7" y="476" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="11" fill="#e2e8f0">system / fallback / null</text>
+    <text x="310.7" y="492.5" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="11" fill="#e2e8f0">Latency &amp; throughput</text>
+  </g>
+  <g class="dg-card">
+    <rect x="555.3" y="432" width="246.7" height="81" rx="10" fill="#022c22" stroke="#34d399" stroke-width="1.5" filter="url(#shadow)"/>
+    <path d="M565.3,432 h226.7 a10,10 0 0 1 10,10 v18 h-246.7 v-18 a10,10 0 0 1 10,-10 z" fill="#065f46" opacity="0.90"/>
+    <line x1="555.3" y1="460" x2="802" y2="460" stroke="#34d399" stroke-width="0.8" opacity="0.45"/>
+    <text x="569.3" y="450.5" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="12.5" font-weight="700" fill="#d1fae5">thread_adapter</text>
+    <text x="569.3" y="476" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="11" fill="#e2e8f0">fallback / null</text>
+    <text x="569.3" y="492.5" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="11" fill="#e2e8f0">Async worker dispatch</text>
+  </g>
+  <path d="M 420 527 L 420 543" fill="none" stroke="#94a3b8" stroke-width="1.6" marker-end="url(#arrow-slate)"/>
+  <g class="dg-container">
+    <rect x="24" y="545" width="792" height="133" rx="10" fill="#1e1b4b" stroke="#818cf8" stroke-width="1.5" filter="url(#shadow)"/>
+    <path d="M34,545 h772 a10,10 0 0 1 10,10 v18 h-792 v-18 a10,10 0 0 1 10,-10 z" fill="#312e81" opacity="0.90"/>
+    <line x1="24" y1="573" x2="816" y2="573" stroke="#818cf8" stroke-width="0.8" opacity="0.45"/>
+    <text x="38" y="563.5" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="12.5" font-weight="700" fill="#e0e7ff">DAL, Connection Pooling &amp; Protocol</text>
+  </g>
+  <g class="dg-card">
+    <rect x="38" y="583" width="246.7" height="81" rx="10" fill="#1e1b4b" stroke="#818cf8" stroke-width="1.5" filter="url(#shadow)"/>
+    <path d="M48,583 h226.7 a10,10 0 0 1 10,10 v18 h-246.7 v-18 a10,10 0 0 1 10,-10 z" fill="#312e81" opacity="0.90"/>
+    <line x1="38" y1="611" x2="284.7" y2="611" stroke="#818cf8" stroke-width="0.8" opacity="0.45"/>
+    <text x="52" y="601.5" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="12.5" font-weight="700" fill="#e0e7ff">connection_string_builder</text>
+    <text x="52" y="627" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="11" fill="#e2e8f0">Typed DSN formatting</text>
+    <text x="52" y="643.5" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="11" fill="#e2e8f0">SSL modes</text>
+  </g>
+  <g class="dg-card">
+    <rect x="296.7" y="583" width="246.7" height="81" rx="10" fill="#1e1b4b" stroke="#818cf8" stroke-width="1.5" filter="url(#shadow)"/>
+    <path d="M306.7,583 h226.7 a10,10 0 0 1 10,10 v18 h-246.7 v-18 a10,10 0 0 1 10,-10 z" fill="#312e81" opacity="0.90"/>
+    <line x1="296.7" y1="611" x2="543.3" y2="611" stroke="#818cf8" stroke-width="0.8" opacity="0.45"/>
+    <text x="310.7" y="601.5" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="12.5" font-weight="700" fill="#e0e7ff">core::pool::connection_pool</text>
+    <text x="310.7" y="627" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="11" fill="#e2e8f0">connection_pool::create()</text>
+    <text x="310.7" y="643.5" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="11" fill="#e2e8f0">RAII pooled_connection</text>
+  </g>
+  <g class="dg-card">
+    <rect x="555.3" y="583" width="246.7" height="81" rx="10" fill="#1e293b" stroke="#94a3b8" stroke-width="1.5" filter="url(#shadow)"/>
+    <path d="M565.3,583 h226.7 a10,10 0 0 1 10,10 v18 h-246.7 v-18 a10,10 0 0 1 10,-10 z" fill="#334155" opacity="0.90"/>
+    <line x1="555.3" y1="611" x2="802" y2="611" stroke="#94a3b8" stroke-width="0.8" opacity="0.45"/>
+    <text x="569.3" y="601.5" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="12.5" font-weight="700" fill="#f1f5f9">protocol_serializer</text>
+    <text x="569.3" y="627" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="11" fill="#cbd5e1">20B binary header</text>
+    <text x="569.3" y="643.5" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="11" fill="#cbd5e1">container_system codec</text>
+  </g>
+  <path d="M 420 678 L 420 694" fill="none" stroke="#94a3b8" stroke-width="1.6" marker-end="url(#arrow-slate)"/>
+  <g class="dg-card">
+    <rect x="24" y="696" width="792" height="64.5" rx="10" fill="#271a03" stroke="#fbbf24" stroke-width="1.5" filter="url(#shadow)"/>
+    <path d="M34,696 h772 a10,10 0 0 1 10,10 v18 h-792 v-18 a10,10 0 0 1 10,-10 z" fill="#78350f" opacity="0.90"/>
+    <line x1="24" y1="724" x2="816" y2="724" stroke="#fbbf24" stroke-width="0.8" opacity="0.45"/>
+    <text x="38" y="714.5" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="12.5" font-weight="700" fill="#fef3c7">Database Backends (core::backend_registry)</text>
+    <text x="38" y="740" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="11" fill="#e2e8f0">postgresql_backend (Stable) | sqlite_backend (Stable) | mongodb_backend (Exp) | redis_backend (Exp)</text>
+  </g>
+  <g class="dg-legend">
+    <rect x="24" y="774.5" width="792" height="32" rx="8" fill="#1e293b" stroke="#334155" stroke-width="1"/>
+    <line x1="40" y1="790.5" x2="66" y2="790.5" stroke="#94a3b8" stroke-width="1.8" marker-end="url(#arrow-slate)"/>
+    <text x="74" y="794" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="10.5" fill="#cbd5e1">Control and data delegation flow</text>
+    <rect x="275.6" y="784.5" width="22" height="12" rx="3" fill="#022c22" stroke="#34d399" stroke-width="1.3" stroke-dasharray="4,2"/>
+    <text x="307.6" y="794" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="10.5" fill="#cbd5e1">Pluggable adapter with fallback/null implementations</text>
+  </g>
+</svg>

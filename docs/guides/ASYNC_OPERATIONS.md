@@ -92,32 +92,19 @@ The async operations module (`database/async/async_operations.h`) provides non-b
 
 ### Async Execution Model
 
-```text
-┌─────────────────────────────────────────────────────────────┐
-│                    Application Code                          │
-│   async_database  │  stream_processor  │  transaction_coord  │
-├─────────────────────────────────────────────────────────────┤
-│                    async_result<T>                            │
-│         Blocking  │  Non-Blocking  │  Callbacks              │
-├─────────────────────────────────────────────────────────────┤
-│                    async_executor                             │
-│         submit()  │  shutdown()  │  wait_for_completion()    │
-├───────────────────────────┬─────────────────────────────────┤
-│  USE_THREAD_SYSTEM        │  Fallback (std::thread)         │
-│  kcenon::thread::         │  std::thread pool               │
-│  thread_pool              │  std::mutex +                   │
-│  (1.16M+ jobs/s)          │  std::condition_variable        │
-└───────────────────────────┴─────────────────────────────────┘
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../assets/diagrams/async-execution-model-dark.svg">
+  <img src="../assets/diagrams/async-execution-model.svg" alt="Async Database Execution Model">
+</picture>
 
 ### thread_system Integration
 
-The module uses compile-time adapter pattern via `thread_pool_adapter.h`:
+The module uses a compile-time adapter pattern via `thread_pool_adapter.h` (`typed_future_job` dispatch when `USE_THREAD_SYSTEM` is enabled):
 
-| Macro | Backend | Performance |
-|-------|---------|-------------|
-| `USE_THREAD_SYSTEM` defined | `kcenon::thread::thread_pool` | 1.16M+ jobs/s, 77ns latency |
-| Not defined (fallback) | `std::thread` pool with mutex | ~50K jobs/s, 2-5us latency |
+| Macro | Backend | Measured Throughput (`50k` / `20k` tasks, 1-8 workers) |
+|-------|---------|----------------------------------------------------------|
+| `USE_THREAD_SYSTEM` defined | `kcenon::thread::thread_pool` (`typed_future_job`) | 5.19M tasks/s (1w) to 3.50M tasks/s (8w) |
+| Not defined (fallback) | `std::thread` pool with mutex | 3.98M tasks/s (1w) to 1.45M tasks/s (8w) |
 
 The `constexpr bool using_thread_system` flag enables runtime detection:
 

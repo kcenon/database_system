@@ -124,7 +124,8 @@ EXCLUDE                = ./build \
                          ./build_test \
                          ./vcpkg \
                          ./vcpkg_installed \
-                         ./documents
+                         ./documents \
+                         ./docs/archive
 EXCLUDE_SYMLINKS       = NO
 EXCLUDE_PATTERNS       = */CMakeFiles/* \
                          */.git/* \
@@ -208,7 +209,7 @@ INCLUDE_FILE_PATTERNS  = *.h \
                          *.hpp
 PREDEFINED             = DATABASE_EXPORT= \
                          DATABASE_API= \
-                         "DATABASE_NAMESPACE_BEGIN=namespace database {" \
+                         "DATABASE_NAMESPACE_BEGIN=namespace kcenon::database {" \
                          "DATABASE_NAMESPACE_END=}"
 EXPAND_AS_DEFINED      =
 SKIP_FUNCTION_MACROS   = YES

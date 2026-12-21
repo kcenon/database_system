@@ -135,37 +135,12 @@ target_link_libraries(your_app PRIVATE
 
 ### Multi-Backend Architecture
 
-Database System provides a unified interface across multiple database backends:
+Database System provides a unified interface across four database backends (PostgreSQL, SQLite, experimental MongoDB, and experimental Redis):
 
-```
-┌─────────────────────────────────────────────────────┐
-│              Application Layer                      │
-│         (Your Database Operations)                  │
-└──────────────────────┬──────────────────────────────┘
-                       │
-┌──────────────────────▼──────────────────────────────┐
-│          database_system Abstraction Layer          │
-│  ┌────────────────────────────────────────────┐    │
-│  │      DatabaseManager (Unified Interface)   │    │
-│  └────────┬───────────────────────────┬───────┘    │
-│           │                           │             │
-│  ┌────────▼───────┐         ┌────────▼───────┐    │
-│  │ Connection Pool│         │  Query Builder │    │
-│  └────────────────┘         └────────────────┘    │
-└──────────────────────┬──────────────────────────────┘
-                       │
-        ┌──────────────┼──────────────┐
-        │              │              │
-┌───────▼─────┐ ┌──────▼────┐ ┌──────▼────┐
-│ PostgreSQL  │ │  SQLite   │ │ MongoDB   │
-│  Backend    │ │  Backend  │ │  Backend  │
-└─────────────┘ └───────────┘ └───────────┘
-        │              │              │
-┌───────▼─────┐ ┌──────▼────┐
-│  MongoDB    │ │   Redis   │
-│  Backend    │ │  Backend  │
-└─────────────┘ └───────────┘
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../assets/diagrams/multi-backend-architecture-dark.svg">
+  <img src="../assets/diagrams/multi-backend-architecture.svg" alt="Multi-Backend Database Architecture">
+</picture>
 
 ### Key Components
 
@@ -1051,7 +1026,7 @@ See `examples/tutorials/integrated/migration_from_legacy.cpp` for a complete mig
 
 ### Complete Integration Example
 
-See [samples/integration_example/](samples/integration_example/) for a complete application demonstrating:
+See [examples/](../../examples/) and [Samples Guide](SAMPLES_GUIDE.md) for applications demonstrating:
 - Database manager with all ecosystem integrations
 - Async database operations with thread_system
 - Container storage and retrieval

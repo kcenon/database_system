@@ -1,3 +1,13 @@
+---
+doc_id: "DBS-API-004"
+doc_title: "Database System API Quick Reference"
+doc_version: "2.0.0"
+doc_date: "2026-12-20"
+doc_status: "Released"
+project: "database_system"
+category: "API"
+---
+
 # API Quick Reference -- database_system
 
 Cheat-sheet for the most common `database_system` APIs.

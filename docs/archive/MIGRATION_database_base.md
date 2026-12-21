@@ -3,10 +3,12 @@ doc_id: "DBS-MIGR-001"
 doc_title: "Migrating from database_base to database_backend"
 doc_version: "1.0.0"
 doc_date: "2026-04-04"
-doc_status: "Released"
+doc_status: "Deprecated"
 project: "database_system"
 category: "MIGR"
 ---
+
+> **Deprecated / Archived**: Historical migration guide for the removed `database_base` interface (removed in #325).
 
 # Migrating from database_base to database_backend
 

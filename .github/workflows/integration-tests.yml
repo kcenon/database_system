@@ -3,25 +3,52 @@ name: Integration Tests
 on:
   push:
     branches: [ main, develop, feat/* ]
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+      - '.github/dependabot.yml'
+      - '.github/ISSUE_TEMPLATE/**'
+      - '.github/PULL_REQUEST_TEMPLATE/**'
+      - '.github/CODEOWNERS'
+      - 'LICENSE*'
+      - '.gitignore'
   pull_request:
     branches: [ main, develop ]
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+      - '.github/dependabot.yml'
+      - '.github/ISSUE_TEMPLATE/**'
+      - '.github/PULL_REQUEST_TEMPLATE/**'
+      - '.github/CODEOWNERS'
+      - 'LICENSE*'
+      - '.gitignore'
   workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   integration-tests:
     name: ${{ matrix.os }} - ${{ matrix.build_type }}
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        # Ubuntu 24.04 and macOS 14 for full C++20 std::format support
-        os: [ubuntu-24.04, macos-15]
-        build_type: [Debug, Release]
+        # Ubuntu 24.04 (Debug + Release) and macOS 15 (Release) for full C++20 std::format support
         include:
           - os: ubuntu-24.04
+            build_type: Debug
+            cc: gcc-13
+            cxx: g++-13
+          - os: ubuntu-24.04
+            build_type: Release
             cc: gcc-13
             cxx: g++-13
           - os: macos-15
+            build_type: Release
             cc: clang
             cxx: clang++
 

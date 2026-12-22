@@ -419,7 +419,7 @@ cmake --build build -j
 ## Regression Detection
 
 ### Automated Checks
-The `benchmarks.yml` and `performance-regression.yml` workflows run benchmarks and compare against baseline measurements.
+The `performance-regression.yml` workflow runs benchmarks and compares against baseline measurements.
 
 ### Performance Targets
 - **Connection acquisition**: <100 us (hot) [PASS] Achieved (0.15 us)

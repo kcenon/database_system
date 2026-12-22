@@ -186,7 +186,7 @@ cmake --build build --parallel
 
 ### 지속적 성능 회귀 감지
 
-자동화된 CI 워크플로우(`.github/workflows/benchmarks.yml` 및 `.github/workflows/performance-regression.yml`)가 벤치마크를 실행하고 [docs/performance/BASELINE.kr.md](performance/BASELINE.kr.md)에 정의된 `<5%` 회귀 임계값을 검사합니다.
+자동화된 CI 워크플로우(`.github/workflows/performance-regression.yml`)가 벤치마크를 실행하고 [docs/performance/BASELINE.kr.md](performance/BASELINE.kr.md)에 정의된 회귀 임계값을 검사합니다.
 
 ---
 

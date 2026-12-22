@@ -417,7 +417,7 @@ cmake --build build -j
 ## 회귀 감지
 
 ### 자동화된 검증
-`benchmarks.yml` 및 `performance-regression.yml` 워크플로우가 벤치마크를 실행하고 기준선과 비교합니다.
+`performance-regression.yml` 워크플로우가 벤치마크를 실행하고 기준선과 비교합니다.
 
 ### 성능 목표 달성 현황
 - **연결 획득**: <100 us (핫) [PASS] 달성 (`0.15 us`)

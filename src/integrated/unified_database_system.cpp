@@ -398,9 +398,9 @@ public:
         auto pool = core::pool::connection_pool::create(std::move(pool_cfg), std::move(factory));
 
         {
-            std::lock_guard<std::mutex> lock(mutex_);
+            std::unique_lock<std::mutex> lock(mutex_);
             if (connected_) {
-                lock.~lock_guard();
+                lock.unlock();
                 pool->shutdown();
                 return make_error("Already connected", static_cast<int>(error_code::invalid_state), "unified_database_system");
             }
@@ -1042,7 +1042,7 @@ kcenon::common::Result<std::unique_ptr<unified_database_system>> unified_databas
         }
     }
 
-    return std::move(system);
+    return kcenon::common::ok(std::move(system));
 }
 
 unified_database_system::builder unified_database_system::create_builder() {

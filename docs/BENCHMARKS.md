@@ -186,7 +186,7 @@ cmake --build build --parallel
 
 ### Continuous Performance Regression Detection
 
-Automated CI workflows (`.github/workflows/benchmarks.yml` and `.github/workflows/performance-regression.yml`) run benchmarks and check against the `<5%` regression threshold documented in [docs/performance/BASELINE.md](performance/BASELINE.md).
+Automated CI workflow (`.github/workflows/performance-regression.yml`) runs benchmarks and checks against the thresholds documented in [docs/performance/BASELINE.md](performance/BASELINE.md).
 
 ---
 

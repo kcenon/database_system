@@ -213,7 +213,7 @@ cmake -B build -G Ninja \
 
 ---
 
-### 6. Benchmarks (`benchmarks.yml`)
+### 6. Performance Regression (`performance-regression.yml`)
 
 **Purpose**: Track performance over time
 

@@ -241,7 +241,7 @@ compare.py baseline.json after.json
 
 Benchmarks are run in CI on every PR to detect performance regressions.
 
-See `.github/workflows/benchmarks.yml` for configuration.
+See `.github/workflows/performance-regression.yml` for configuration.
 
 ## Troubleshooting
 

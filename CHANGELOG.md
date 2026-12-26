@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Unify ecosystem baseline version to `2.0.0` via root `VERSION`, remove the legacy `openssl` `3.4.1` vcpkg override in favor of the pinned vcpkg baseline, pin release-sync workflow ref, and remove repo-root include directories to prevent C++20 `<version>` header collisions.
+
 ### Documentation
 
 - Modernize documentation for `2.0.0`, synchronize `docs/performance/BASELINE.kr.md` and `docs/BENCHMARKS.{md,kr.md}` with the `2026-12-20` `v2.2.0` baseline (resolving committed conflict markers), fix code-truth discrepancies across `README.{md,kr.md}`, `CLAUDE.md`, `docs/ARCHITECTURE.{md,kr.md}`, `docs/API_REFERENCE.{md,kr.md}`, `docs/BACKENDS.md`, `docs/FEATURES*.{md,kr.md}`, `docs/adr/ADR-002-connection-pool-architecture.md`, and `Doxyfile`.

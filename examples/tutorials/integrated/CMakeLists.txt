@@ -45,7 +45,7 @@ function(configure_integrated_sample SAMPLE_NAME)
 
     # Include directories
     target_include_directories(integrated_${SAMPLE_NAME} PRIVATE
-        ${CMAKE_SOURCE_DIR}
+        ${CMAKE_SOURCE_DIR}/include
         ${CMAKE_SOURCE_DIR}/database
     )
 

@@ -51,7 +51,7 @@ foreach(EXAMPLE ${EXAMPLE_PROGRAMS})
     )
 
     target_include_directories(example_${EXAMPLE} PRIVATE
-        ${CMAKE_CURRENT_SOURCE_DIR}/..
+        ${CMAKE_CURRENT_SOURCE_DIR}/../include
         ${CMAKE_CURRENT_SOURCE_DIR}/../..
     )
 

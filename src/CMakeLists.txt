@@ -232,7 +232,6 @@ target_include_directories(${PROJECT_NAME} PUBLIC
 )
 target_include_directories(${PROJECT_NAME} PRIVATE
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>
-    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/..>
 )
 
 # Legacy forwarding shims (issue #582). Expose them on the build interface so
@@ -640,7 +639,8 @@ if(CMAKE_VERSION VERSION_GREATER_EQUAL "3.28")
 
             # Include directories for module compilation
             target_include_directories(database_modules PUBLIC
-                $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/..>
+                $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/../include>
+                $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/../legacy_include>
                 $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>
             )
 

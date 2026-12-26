@@ -50,7 +50,7 @@ if(USE_THREAD_SYSTEM)
         )
 
         target_include_directories(${SAMPLE_NAME} PRIVATE
-            ${database_system_SOURCE_DIR}
+            ${database_system_SOURCE_DIR}/include
             ${database_system_SOURCE_DIR}/..
         )
 
@@ -126,7 +126,7 @@ foreach(SAMPLE ${SAMPLE_PROGRAMS})
 
     # Include directories
     target_include_directories(database_${SAMPLE} PRIVATE
-        ${database_system_SOURCE_DIR}
+        ${database_system_SOURCE_DIR}/include
         ${database_system_SOURCE_DIR}/..
     )
 

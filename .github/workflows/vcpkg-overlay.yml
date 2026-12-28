@@ -10,7 +10,7 @@ on:
       - 'CMakeLists.txt'
       - '.github/workflows/vcpkg-overlay.yml'
   pull_request:
-    branches: [ main, develop ]
+    branches: [ main ]
     paths:
       - 'src/**'
       - 'include/**'

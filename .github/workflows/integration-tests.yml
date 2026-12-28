@@ -37,20 +37,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Ubuntu 24.04 (Debug + Release) and macOS 15 (Release) for full C++20 std::format support
-        include:
-          - os: ubuntu-24.04
-            build_type: Debug
-            cc: gcc-13
-            cxx: g++-13
-          - os: ubuntu-24.04
-            build_type: Release
-            cc: gcc-13
-            cxx: g++-13
-          - os: macos-15
-            build_type: Release
-            cc: clang
-            cxx: clang++
+        # Ubuntu 24.04 (Debug + Release) on all branches; macOS 15 (Release) on main targets only
+        include: ${{ fromJSON(((github.ref == 'refs/heads/main' || (github.event_name == 'pull_request' && github.base_ref == 'main') || github.event_name == 'workflow_dispatch') && '[{"os":"ubuntu-24.04","build_type":"Debug","cc":"gcc-13","cxx":"g++-13"},{"os":"ubuntu-24.04","build_type":"Release","cc":"gcc-13","cxx":"g++-13"},{"os":"macos-15","build_type":"Release","cc":"clang","cxx":"clang++"}]') || '[{"os":"ubuntu-24.04","build_type":"Debug","cc":"gcc-13","cxx":"g++-13"},{"os":"ubuntu-24.04","build_type":"Release","cc":"gcc-13","cxx":"g++-13"}]') }}
 
     steps:
     - name: Checkout database_system

@@ -1,0 +1,74 @@
+# Reviewed shell steps for isolated local macOS arm64 verification.
+jobs:
+  regression:
+    steps:
+      - name: Record macOS arm64 toolchain metadata
+        run: |
+          set -euo pipefail
+          sw_vers
+          clang++ --version | head -n 1
+          cmake --version | head -n 1
+          ninja --version
+
+      - name: Clone common_system dependency
+        run: |
+          set -euo pipefail
+          rm -rf common_system
+          git clone --depth 1 https://github.com/kcenon/common_system.git common_system
+
+      - name: Build and install common_system for overlay check
+        run: |
+          set -euo pipefail
+          cmake -S common_system -B "$RUNNER_TEMP/common-build" -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DUSE_UNIT_TEST=OFF
+          cmake --build "$RUNNER_TEMP/common-build" -j"$(sysctl -n hw.ncpu)"
+          cmake --install "$RUNNER_TEMP/common-build" --prefix "$RUNNER_TEMP/common-install"
+
+      - name: Build and install core-only overlay configuration
+        run: |
+          set -euo pipefail
+          cmake -S . -B build-core -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_C_COMPILER=/usr/bin/clang \
+            -DCMAKE_CXX_COMPILER=/usr/bin/clang++ \
+            -DUSE_POSTGRESQL=OFF \
+            -DUSE_SQLITE=OFF \
+            -DUSE_MONGODB=OFF \
+            -DUSE_REDIS=OFF \
+            -DUSE_UNIT_TEST=OFF \
+            -DBUILD_DATABASE_SAMPLES=OFF \
+            -DDATABASE_BUILD_BENCHMARKS=OFF \
+            -DDATABASE_BUILD_INTEGRATION_TESTS=OFF \
+            -DKCENON_WITH_THREAD_SYSTEM=OFF \
+            -DKCENON_WITH_MONITORING_SYSTEM=OFF \
+            -DKCENON_WITH_CONTAINER_SYSTEM=OFF \
+            -DBUILD_INTEGRATED_DATABASE=OFF \
+            -DCMAKE_PREFIX_PATH="$RUNNER_TEMP/common-install" \
+            -DCMAKE_INSTALL_PREFIX="$RUNNER_TEMP/db-install"
+          cmake --build build-core -j"$(sysctl -n hw.ncpu)"
+          cmake --install build-core
+
+      - name: Configure, build, and run SQLite and unit/integration tests
+        run: |
+          set -euo pipefail
+          cmake -S . -B build-tests -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_FIND_PACKAGE_TARGETS_GLOBAL=ON \
+            -DCMAKE_C_COMPILER=/usr/bin/clang \
+            -DCMAKE_CXX_COMPILER=/usr/bin/clang++ \
+            -DALLOW_BUILD_WITHOUT_NETWORK_SYSTEM=ON \
+            -DKCENON_WITH_THREAD_SYSTEM=OFF \
+            -DKCENON_WITH_MONITORING_SYSTEM=OFF \
+            -DKCENON_WITH_CONTAINER_SYSTEM=OFF \
+            -DUSE_POSTGRESQL=OFF \
+            -DUSE_SQLITE=ON \
+            -DUSE_MONGODB=OFF \
+            -DUSE_REDIS=OFF \
+            -DUSE_UNIT_TEST=ON \
+            -DDATABASE_BUILD_INTEGRATION_TESTS=ON \
+            -DBUILD_DATABASE_SAMPLES=OFF \
+            -DDATABASE_BUILD_BENCHMARKS=OFF \
+            -DCMAKE_PREFIX_PATH="$RUNNER_TEMP/common-install;/opt/homebrew"
+          cmake --build build-tests --config Release -j"$(sysctl -n hw.ncpu)"
+          ctest --test-dir build-tests --output-on-failure --no-tests=error -C Release --timeout 300
